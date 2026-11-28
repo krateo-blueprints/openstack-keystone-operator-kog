@@ -66,7 +66,7 @@ prefixed `Identity*` (`IdentityProject`, `IdentityUser`, …), the same reason N
 composite path rather than a CRUD object. Each is observed with Keystone's check endpoint, a `GET` on
 the same path that answers `204` or `404`, so a CR is Ready exactly when the grant exists.
 `IdentityDomain` must be disabled (`update` with `enabled:false`) before it can be
-deleted. Two resources ship **disabled** with documented limitations — see
+deleted. One resource ships **disabled** with a documented limitation — see
 [configuration.md](configuration.md#disabled-by-default-resources).
 
 ## Federation (OS-FEDERATION)

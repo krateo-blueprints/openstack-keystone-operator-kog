@@ -1,7 +1,7 @@
 ---
 type: Configuration
 title: openstack-keystone-operator-kog — configuration
-description: The whole chart values surface — per-resource RestDefinition toggles and the auth-bridge config — typed by values.schema.json, plus the two resources disabled by default and why.
+description: The whole chart values surface — per-resource RestDefinition toggles and the auth-bridge config — typed by values.schema.json, plus the resource disabled by default and why.
 resource: oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog
 tags: [krateo, kog, keystone, values, auth-bridge, restdefinitions]
 timestamp: 2026-08-11T00:00:00Z

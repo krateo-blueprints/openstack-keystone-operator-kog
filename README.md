@@ -65,7 +65,7 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 | `authBridge.cloudsSecret` | `keystone-clouds` | Secret holding `clouds.yaml` (created out-of-band). |
 | `restdefinitions.<res>.enabled` | per-resource | Toggle which `Identity*` CRDs are emitted. |
 
-`IdentityGroup` and `IdentityApplicationCredential` are off by default; `IdentityDomain`
+`IdentityApplicationCredential` is off by default (`IdentityGroup` is on); `IdentityDomain`
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
