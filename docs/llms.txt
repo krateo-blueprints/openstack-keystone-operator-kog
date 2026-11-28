@@ -4,7 +4,7 @@
 docs/index.md: the map — what the blueprint is + links to the whole bundle and the repo layout
 docs/overview.md: architecture — the KOG pipeline (OAS subset → RestDefinition → generated CRD), Identity* naming, the auth-bridge, the OS-FEDERATION set
 docs/usage.md: install (Helm or as a Krateo Composition), the clouds.yaml Secret, the first Identity* CR, federation gotchas
-docs/configuration.md: the whole values surface — per-resource RestDefinition toggles + the auth-bridge config, and the two resources disabled by default
+docs/configuration.md: the whole values surface — per-resource RestDefinition toggles + the auth-bridge config, and the resource disabled by default
 docs/api.md: the CompositionDefinition CRD, the emitted RestDefinition, and the generated Identity*/Identity*Configuration CRDs
 docs/examples.md: index of the runnable examples + in-chart CR samples
 docs/release.md: how a release ships — a plain-SemVer tag drives the release-chart workflow to push the chart to GHCR

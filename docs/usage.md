@@ -119,7 +119,7 @@ kubectl -n krateo-system apply -f chart/samples/federation.yaml
 
 - **`IdentityDomain`** must be disabled (`update` with `enabled:false`) before it can be
   deleted.
-- **`IdentityGroup`** and **`IdentityApplicationCredential`** ship disabled by default —
+- **`IdentityApplicationCredential`** ships disabled by default (`IdentityGroup` is on) —
   see [configuration.md](configuration.md#disabled-by-default-resources).
 - An `IdentityApplicationCredential` is the production answer to the expiring-token problem
   the other KOG operators (nova/ironic) hit: mint one here, then point their

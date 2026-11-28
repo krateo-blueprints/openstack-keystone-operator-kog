@@ -3,7 +3,7 @@
 #
 # The mapping uses auto-provisioning (projects local rule): a federated user is
 # mapped into a project with a role directly, so no Keystone group is needed
-# (the group resource is crdgen-blocked; see values.yaml). Requires
+# (an `IdentityGroup` is not required for this mapping). Requires
 # `[auto_provisioning] enabled=true` in keystone.conf.
 #
 # Prereqs: an `IdentityDomain` (e.g. `keycloak`) and `IdentityProject` (e.g.

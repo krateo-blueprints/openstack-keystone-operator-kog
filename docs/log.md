@@ -18,6 +18,9 @@ Curated history; release notes live in GitHub Releases.
 core-provider generates a Composition's CRD from the schema, so a Composition got `false` while
 `helm install` got `true`. The schema now says `true` (PUBLISHING.md rule 15). Existing Compositions keep
 their stored value until edited; a new Composition now gets the IdentityGroup RestDefinition.
+The README, `docs/usage.md`, `docs/overview.md`, `docs/configuration.md`, `docs/llms.txt` and the
+federation sample still described IdentityGroup as disabled or
+crdgen-blocked, which values.yaml stopped saying in 0.3.0; they now match.
 
 ## 2026-11-18 — create reachability rests on evidence, not on a declared 404
 
