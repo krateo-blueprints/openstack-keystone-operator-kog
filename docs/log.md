@@ -12,6 +12,13 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-11-28 — values.schema.json default for IdentityGroup matches values.yaml
+
+`restdefinitions.group.enabled` had `default: false` in `values.schema.json` and `true` in `values.yaml`.
+core-provider generates a Composition's CRD from the schema, so a Composition got `false` while
+`helm install` got `true`. The schema now says `true` (PUBLISHING.md rule 15). Existing Compositions keep
+their stored value until edited; a new Composition now gets the IdentityGroup RestDefinition.
+
 ## 2026-11-18 — create reachability rests on evidence, not on a declared 404
 
 The nova KOG pointed out, and I confirmed at oasgen-provider 0.80.0, that rest-dynamic-controller
