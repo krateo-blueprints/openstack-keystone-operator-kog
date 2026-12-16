@@ -94,7 +94,14 @@ path ids from lookups with no spec fallback, so on the read path the placeholder
 and the request is refused before it is sent; `create` and `delete` resolve, so the grant is made at
 Keystone while the CR never goes `Ready`. No collision and no timing window — every instance from
 its first reconcile — and `group_role_assignment.enabled` is **`true` by default**, so a default
-install is affected. Verified here against `0.4.3` and `c542c2a`.
+install is affected. The **declaration** is verified here against `0.4.3` and `c542c2a`; the
+**consequence** is derived from it plus the resolve-pass call sites, and is **not** observed —
+`group_role_assignment` has never been enabled in a run. acmp's #38 disables it for scope ("it uses
+neither, and each enabled kind adds a controller Deployment to the child"), not because it was seen
+failing, so there is no prior Ready=False sighting to lean on. The test that would settle it is
+oasgen-provider's: enable the kind against the fix branch and against `0.4.3` as a control, where it
+should stay unobservable. Needs no decoy and no ordering, which makes it a cleaner check of the fix
+than the group case.
 
 **The sweep added above did not catch it, and has been widened.** It inspected `findby` verbs and
 `inQuery` parameters only, so a resolver-only `inPath` on a `get` was outside its own scan — the

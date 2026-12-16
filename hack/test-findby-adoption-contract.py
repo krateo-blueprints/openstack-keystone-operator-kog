@@ -256,11 +256,13 @@ def main():
             "(`domain` is required, as a NAME), so this filter is resolver-only by construction and "
             "a same-named group in ANOTHER domain is adopted whenever exactly one exists.",
         ("IdentityGroupRoleAssignment", "get"):
-            "SHIPPED BROKEN and ENABLED BY DEFAULT in 0.4.3: all three path ids come from lookups "
-            "(values.yaml cites oasgen-provider #555, 'lookup-supplied path ids are not spec "
-            "fields'), so the get path keeps three unresolved placeholders and the kind can never "
-            "be observed. The create and delete work, so the grant exists at Keystone while the CR "
-            "never goes Ready.",
+            "ENABLED BY DEFAULT in 0.4.3, and broken by derivation rather than by observation: "
+            "all three path ids come from lookups (values.yaml cites oasgen-provider #555, "
+            "'lookup-supplied path ids are not spec fields'), so the get path should keep three "
+            "unresolved placeholders and the kind should never be observable, while create and "
+            "delete resolve and really make the grant. NOT yet seen on a cluster -- this kind has "
+            "never been enabled in a run -- so treat it as a read-derived defect until acmp's arm "
+            "against the #1296 fix branch reports.",
     }
     for kind, res in sorted(rds.items()):
         for v in res.get("verbsDescription", []) or []:

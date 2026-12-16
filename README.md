@@ -82,7 +82,11 @@ path keeps three unresolved placeholders, and the request is refused before it i
 (a `PUT`) and `delete` do resolve, so **the grant is really made at Keystone and the CR then never
 reaches a successful observe** — it does not go `Ready`.
 
-This needs no name collision and no timing window: it affects every instance from its first
+**Evidence, stated precisely:** the declaration above is read from the shipped chart, and the
+runtime's behaviour on read paths is established from its source. The *consequence* — that the kind
+never goes `Ready` — follows from those two, and **has not been observed on a running cluster**: no
+test run has yet enabled this kind. It is a defect found by reading, not by a failure report. If it
+holds, it needs no name collision and no timing window and affects every instance from its first
 reconcile. `restdefinitions.group_role_assignment.enabled` is **`true` by default**, so a default
 install is affected. Until #1296 is released, set it to `false` and grant group roles outside this
 chart, or use `IdentityRoleAssignment` (user-to-project), which addresses its path from spec fields
