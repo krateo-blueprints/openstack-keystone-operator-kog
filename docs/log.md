@@ -148,8 +148,21 @@ met**, because a correctly scoped lookup finds nothing where a widened one found
 unreleasable finalizer — which on a teardown path is worse than the wrong adoption it fixes, since a
 wrong adoption is visible and recoverable while a held finalizer blocks namespace deletion.
 
-**Settled the same evening: both fixes ship in one oasgen-provider tag**, rather than #1296 first, so
-the hazard above cannot arise. This branch waits on that single combined tag.
+**Release plan, as relayed on 2026-12-16 and corrected the same evening: #1296 ships now, #1299
+later** — it needs a change in the shared controller runtime, which has no owner or date. An earlier
+line here recorded "both ship in one tag"; that relay was withdrawn within minutes, so treat the
+plan as reported rather than verified, and re-check it before relying on it.
+
+**So the hazard above is live, and it lands on this branch specifically.** On a #1296-only runtime the
+adoption filter is honoured, which is the fix this branch exists for — and the unknown-outcome delete
+can still hang, *more* often rather than less, because a correctly scoped lookup finds nothing where a
+widened one found something. The hang is the safer of the two failures (nothing is orphaned), but it
+holds a finalizer, which blocks CR deletion and therefore namespace deletion.
+
+**That makes merging a judgement call rather than a formality**, and not one to settle inside this
+file: on 0.4.3 the unknown-outcome domain delete completes in 0–5 s, and this branch replaces that
+with a hang whose remedy has no owner or date, in exchange for correct adoption. (g2) and (g4) are
+queued to size how often it is met, which is the number that decision needs.
 
 This refutes a claim made twice in this work — that the domain findby was "sound and already
 runtime-proven" because an earlier run showed its request going out correctly scoped. That
