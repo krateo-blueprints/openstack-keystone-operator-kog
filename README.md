@@ -79,6 +79,25 @@ in **0.4.3 and earlier** as well as here, while `IdentityProject` is affected **
 version**, because its lookup is introduced by the same change that documents it. If you are on
 0.4.3, two kinds are affected, not three.
 
+### Deleting an `IdentityDomain` does not disable it first (pre-existing, not #1296)
+
+Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE /v3/domains/{id}`
+without disabling it, so Keystone answers **403** and the controller retries indefinitely while the
+finalizer is held — measured on **published 0.4.3 as well as this branch** (child-sso-federation runs
+49905646161 and 49905585539: 11 DELETEs in 182 s, the domain still present at Keystone). A domain is
+enabled unless you say otherwise, so this affects **any** domain this chart created.
+
+`DomainSpec` already exposes the field, and its own description states the rule — *"Domains must be
+disabled (enabled:false) before they can be deleted"* — so the constraint was known when the schema
+was written and nothing acts on it.
+
+**Workaround:** set `spec.domain.enabled: false`, wait for the update to be applied, and only then
+delete the CR. The `update` verb carries the field, so this route should work; it is the manual form
+of what the chart ought to do itself.
+
+This is **not** caused by oasgen-provider #1296 and is not fixed by it. A proper fix needs a way to
+express "disable, then delete" as part of teardown, which a RestDefinition cannot declare today.
+
 ### `IdentityGroupRoleAssignment` cannot be observed (ships enabled)
 
 Its `get` addresses `/projects/{project_id}/groups/{group_id}/roles/{role_id}`, and **all three path
