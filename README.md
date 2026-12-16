@@ -79,6 +79,26 @@ in **0.4.3 and earlier** as well as here, while `IdentityProject` is affected **
 version**, because its lookup is introduced by the same change that documents it. If you are on
 0.4.3, two kinds are affected, not three.
 
+### If a domain delete hangs, find out which of two causes you have — they have opposite remedies
+
+Both present as "the CR will not go away, the finalizer is held". **The remedy for one is wrong and
+potentially harmful applied to the other**, so check before acting:
+
+| | the domain **exists** at Keystone | the domain may **not** exist |
+|---|---|---|
+| what you see | `DELETE /v3/domains/{id}` sent repeatedly, answered **403** | **no DELETE is ever sent**; a lookup goes out instead |
+| CR condition | normal reason; the resource was `Ready` with its id stored | reason is `DeletionWaitsOnCreateOutcome` |
+| cause | Keystone refuses to delete an **enabled** domain (below) | the runtime deliberately blocks deletion while a create whose outcome was never answered is outstanding |
+| remedy | set `spec.domain.enabled: false`, let the update land, **then** delete | clear the create-pending annotation, which is the documented way out |
+
+**Do not clear the annotation to unstick a live domain.** That remedy exists for a resource whose
+create may never have happened; applying it to a domain that demonstrably exists tells the runtime
+something untrue about it. If a `DELETE` is reaching Keystone and being refused, the resource exists
+and the second row does not apply.
+
+The quickest discriminator is the request log: **a refused DELETE means the first row, no DELETE at
+all means the second.**
+
 ### Deleting an `IdentityDomain` does not disable it first (pre-existing, not #1296)
 
 Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE /v3/domains/{id}`
