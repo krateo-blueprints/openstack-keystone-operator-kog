@@ -69,6 +69,31 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
+## `auth-bridge` reporting Ready does not mean Keystone is usable
+
+The `auth-bridge` readiness probe (`GET /_bridge/ready`) reports whether the bridge itself is
+serving. It is **deliberately independent of whether Keystone accepts the credentials** — that is
+reported separately by `GET /_bridge/auth`, which returns **503** while they are still being
+rejected.
+
+This is intentional: a readiness probe that failed whenever a dependency was unavailable would make
+the whole chart unready on any Keystone blip. But it means **`kubectl wait --for=condition=Ready` on
+the Deployment is not a signal that requests will succeed.** On a cold start — a fresh install, or
+anything that restarts Keystone — the bridge becomes `Ready` first and clients that begin immediately
+get connection timeouts, not clean errors.
+
+**If you are automating against this chart, gate on the auth endpoint, not on pod readiness:**
+
+```bash
+kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=auth-bridge --timeout=120s
+# ...and then, separately, that Keystone is actually accepting the credentials:
+until kubectl exec deploy/<release>-auth-bridge -- \
+      curl -sf -o /dev/null http://localhost:8080/_bridge/auth; do sleep 5; done
+```
+
+Observed as intermittent client timeouts confined to first-install runs; the endpoint exists
+precisely so that a caller can distinguish "serving" from "serving and authenticated".
+
 ## Known limitations from oasgen-provider #1296
 
 The runtime does not resolve lookup-supplied values on **read** paths — only on create, update and
