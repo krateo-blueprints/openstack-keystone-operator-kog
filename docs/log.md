@@ -180,6 +180,19 @@ whether clearing the annotation releases a wedged delete, and whether anything i
 deletion. A create during deletion would be a leak rather than a wedge — an object no CR owns or will
 ever remove — and would need its own issue.
 
+**The provider floor was invisible to consumers.** `helm package` strips Chart.yaml comments;
+annotations survive. Measured here: packaging this chart keeps `krateo.io/requires-oasgen-provider`
+(1 occurrence) and drops the comment beside it (0). So the `>= 0.58.0` floor, stated only in comments,
+never reached anyone who installed the packaged chart. It is now an annotation as well.
+
+That is the visibility half only. There is **no mechanism that enforces a provider floor**, and
+oasgen-provider's reading is that the obvious one would not work: a `minProviderVersion` field would
+be **silently pruned** by the older CRDs that need it, so it would be visible only to versions that
+do not — worse than nothing, since it reads as a guarantee. #1296's fix also changes no schema, so
+there is no declaration difference for a chart to depend on. In practice the installer pins the
+provider centrally; the gap is a hand-installed or lagging cluster, which is what an annotation
+serves.
+
 **Checks changed here, behaviour-preserving where noted:**
 
 - `hack/validate-findby-identifiers.py` — **message only**. The old reason said an identifier was
