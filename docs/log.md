@@ -111,6 +111,39 @@ parameter locations (`inPath`, `inQuery`), and distinguishes the two consequence
 request versus a request that is never sent. Write verbs are deliberately not flagged, since they do
 resolve; the negative control asserts exactly four warnings rather than ten.
 
+### This branch introduces a delete-path regression, and it is not rdc's
+
+**Do not merge on the strength of the adoption fix.** acmp measured (case g2, `c542c2a`, runs
+49900488776 and 49900628339): deleting an `IdentityDomain` whose create returned 503 — outcome
+unknown — **never completes**. The finalizer is held past 300 s, `GET /v3/domains?name=…` goes out
+during the delete, and no DELETE is ever issued. On published **0.4.3** the same delete completes in
+0–5 s with zero requests, and a re-apply then creates the domain once.
+
+Mechanism, reasoning from the declarations and pending oasgen-provider's confirmation: `DELETE
+/domains/{id}` takes its id from `status.domain.id`, which is empty when a create outcome is unknown,
+so the delete path cannot be built. On 0.4.3 there is no findby, Observe can construct no read at
+all, and the controller releases the finalizer. The findby added here gives Observe something it
+*can* run; it correctly matches nothing, and with `external-create-pending` set that not-found hits
+the latch, which reports `ResourceExists` **and** `ResourceUpToDate` — so the reconciler is told the
+object exists and is current, and never deletes it. **The adoption fix and the wedge come from the
+same declaration.**
+
+This refutes a claim made twice in this work — that the domain findby was "sound and already
+runtime-proven" because an earlier run showed its request going out correctly scoped. That
+observation was real and covered the **read** path only; being correct there says nothing about what
+the same declaration does to the delete path.
+
+**The fix is not to drop the findby.** That trades a real adoption fix for a regression and explains
+neither. The clean fix is that a delete must not consult the create-pending latch: an object whose
+create outcome is unknown, and which a scoped lookup cannot find, must not be reported as existing
+*to a deletion*. That is rdc's, so this branch is blocked on **two** oasgen-provider issues, not one.
+
+Queued to bound the claim: (g3) a healthy delete with the id present, which should **not** wedge — if
+it does, the regression is broader than "unknown-outcome creates" and this entry is wrong; and (g4)
+whether clearing the annotation releases a wedged delete, and whether anything is **created** during
+deletion. A create during deletion would be a leak rather than a wedge — an object no CR owns or will
+ever remove — and would need its own issue.
+
 **Checks changed here, behaviour-preserving where noted:**
 
 - `hack/validate-findby-identifiers.py` — **message only**. The old reason said an identifier was
