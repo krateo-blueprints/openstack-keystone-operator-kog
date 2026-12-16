@@ -76,6 +76,18 @@ RestDefinition that declares a findby at all.** IdentityProject, IdentityUser an
 IdentityRoleAssignment declare none, so they cannot mis-adopt — they *wedge* instead, since their
 only existence check is `get /{id}` with an id that exists only after a successful create.
 
+Measured the same day, on **released 0.4.3 as well as this branch's head** (acmp
+child-sso-federation, runs 49887312977 and 49887306609): the group controller puts
+`GET /v3/groups?name=<name>` on the wire with no `domain_id`, and a same-named group planted in
+another domain first is adopted, its id stored, with nothing created in the declared domain. With
+**two** same-named groups present the reconcile fails closed instead — "matched 2 or more items on
+the declared identifiers" — and the CR wedges with nothing created. So the outcome turns on what
+already exists when the CR first reconciles, **not** on the order Keystone returns rows in; an
+earlier draft of this entry said the first match wins, and that run refuted it. Exactly one
+same-named object elsewhere is the common case for per-tenant onboarding, not the rare one. The
+project control behaved identically (run 49885469714): `GET /v3/projects?name=…`, no `domain_id`,
+other-domain project adopted.
+
 **Checks changed here, behaviour-preserving where noted:**
 
 - `hack/validate-findby-identifiers.py` — **message only**. The old reason said an identifier was

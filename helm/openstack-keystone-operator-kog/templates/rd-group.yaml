@@ -47,7 +47,13 @@ spec:
           # HERE THE EFFECT IS LIVE AND SHIPPED: `name` is this findby's only identifier and
           # GroupSpec has no domain_id property at all (`domain` is required, as a NAME), so
           # every IdentityGroup install is on the resolver path and a same-named group in
-          # ANOTHER domain can be adopted. Do not widen this findby's use until #1296 ships.
+          # ANOTHER domain can be adopted. MEASURED, released 0.4.3 as well as #42's head (acmp
+          # child-sso-federation runs 49887312977 and 49887306609): the wire carries
+          # `GET /v3/groups?name=<name>` with no domain_id, and a decoy planted in another domain
+          # first is ADOPTED, its id stored. With TWO same-named groups the reconcile instead fails
+          # closed ("matched 2 or more items on the declared identifiers") and the CR wedges -- so
+          # the outcome turns on what exists at FIRST reconcile, not on Keystone's row order.
+          # Do not widen this findby's use until #1296 ships.
           # --------------------------------------------------------------------------------
           - inQuery: name
             inCustomResource: spec.name

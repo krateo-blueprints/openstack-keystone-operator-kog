@@ -219,8 +219,9 @@ def main():
         q = query_params(verb)
         if want_domain_filter and "domain_id" not in q:
             fails.append("%s: filters on %s but NOT domain_id. A project name is unique only within a "
-                         "domain, so this adopts a same-named project from whichever domain Keystone "
-                         "returns first" % (where, sorted(q)))
+                         "domain, so this adopts a same-named project in ANOTHER domain whenever "
+                         "exactly one exists (two or more fail closed and wedge the CR instead)"
+                         % (where, sorted(q)))
         if not want_domain_filter and "domain_id" in q:
             fails.append("%s: filters on domain_id, but Keystone domains have no owning domain" % where)
 
