@@ -85,7 +85,13 @@ and `49887306609`):
 | two or more | the reconcile fails closed (`matched 2 or more items on the declared identifiers`) and the CR wedges with nothing created |
 
 So the outcome depends on what already exists when the CR **first reconciles**, not on the order
-Keystone returns rows in. `spec.domain` is required and `GroupSpec` has no `domain_id` field, so
+Keystone returns rows in.
+
+**Do not size your exposure by how many duplicate group names you have — the count works backwards
+here.** *Exactly one* same-named group elsewhere is the dangerous case, because it is adopted
+silently; *many* produce a visible wedge instead. A deployment with widespread duplicate names is
+easier to notice, and a deployment with a single stray duplicate is the one that quietly binds to
+the wrong object. `spec.domain` is required and `GroupSpec` has no `domain_id` field, so
 every install uses the affected path — no configuration avoids it.
 
 **How exposed you are depends on your topology:**
