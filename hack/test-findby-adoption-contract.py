@@ -236,15 +236,55 @@ def main():
         if DECOY["domain_id"] == CR_PROJECT["project"]["domain_id"]:
             fails.append("negative control is broken: the decoy shares the CR's domain")
 
+    # ---- chart-wide sweep: a filter whose ONLY source is a resolver is INERT today ------------
+    # rdc's Observe never runs the resolve pass (resolveRequestFields is called only from
+    # CreateWithResult, Update, Delete and createDispatch), so a resolver-backed query parameter is
+    # dropped and the request is sent anyway -- a scoped search becomes unscoped. oasgen-provider
+    # #1296. The two kinds above are checked BY NAME; this sweep covers EVERY findby in the chart,
+    # including resources added later, which the hardcoded pair cannot see.
+    resolver_only_exempt = {
+        "IdentityGroup": "SHIPPED BROKEN in 0.4.3 and earlier: GroupSpec declares no domain_id "
+                         "property at all (`domain` is required, as a NAME), so this filter is "
+                         "resolver-only by construction and a same-named group in ANOTHER domain "
+                         "IS adopted at runtime. Exempted ONLY so this check can guard new "
+                         "resources instead of going in disabled. Remove this entry, and expect "
+                         "this check to pass on its own, once oasgen-provider #1296 is released.",
+    }
+    for kind, res in sorted(rds.items()):
+        v = findby(res)
+        if not v:
+            continue
+        sources = {}
+        for m in v.get("fieldMapping", []) or []:
+            q = m.get("inQuery")
+            if not q:
+                continue
+            sources.setdefault(q, set()).add("spec" if m.get("inCustomResource") else "resolver")
+        for q, src in sorted(sources.items()):
+            if src != {"resolver"}:
+                continue
+            msg = ("%s findby %s: query parameter '%s' is supplied ONLY by a resolver, which rdc "
+                   "does not evaluate on Observe (oasgen-provider #1296), so the filter is dropped "
+                   "and the search goes out UNSCOPED" % (kind, v.get("path"), q))
+            if kind in resolver_only_exempt:
+                print("WARNING (known, exempted) %s" % msg)
+                print("         why tolerated: %s" % resolver_only_exempt[kind])
+            else:
+                fails.append(msg)
+
     if fails:
         print("FAILURES:")
         for f in fails:
             print("  -", f)
         sys.exit(1)
-    print("checked the adoption contract of %d findby verb(s); the same-named project in another "
-          "domain is excluded by the domain_id filter" % checked)
-    print("NOTE: runtime adoption against a real Keystone is NOT tested here -- see acmp "
-          "child-sso-federation #38 case (f)")
+    print("checked the adoption contract of %d findby verb(s): the domain_id filter is DECLARED "
+          "on the project findby" % checked)
+    print("WARNING: declared is NOT sent. rdc's Observe never runs the resolve pass, so the "
+          "resolver-backed domain_id is dropped and the search goes out UNSCOPED -- a same-named "
+          "project in another domain IS adopted at runtime today. Measured by acmp "
+          "child-sso-federation run 49875692648 at c542c2a; oasgen-provider #1296. This check "
+          "passing does NOT mean the wrong-domain case is safe; it means the declaration has not "
+          "regressed. Re-word this once #1296 is released and the runtime control passes.")
     print("ALL FINDBY ADOPTION CONTRACT TESTS PASSED")
 
 

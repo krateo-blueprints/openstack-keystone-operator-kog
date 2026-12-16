@@ -64,6 +64,17 @@ spec:
         path: /projects
         itemsPath: projects
         fieldMapping:
+          # ---- REMOVE WITH oasgen-provider #1296 ----------------------------------------
+          # A resolver-backed mapping on a findby verb is INERT. rdc's Observe never runs the
+          # resolve pass: resolveRequestFields is called only from CreateWithResult, Update,
+          # Delete and createDispatch. So the parameter below is silently dropped and the
+          # request is sent ANYWAY -- a scoped search becomes an unscoped one, and the next
+          # step adopts the first item that matches. Measured 2026-12-16 (oasgen-provider
+          # #1296). Response-direction mappings (inResponse) DO work here; only the request
+          # direction is broken. Delete this note once #1296 is released.
+          # The plain spec-sourced domain_id mapping below is honoured; the resolver one is
+          # not. A CR that gives `domain` as a name therefore searches unscoped today.
+          # --------------------------------------------------------------------------------
           - inQuery: name
             inCustomResource: spec.project.name
           - inQuery: domain_id

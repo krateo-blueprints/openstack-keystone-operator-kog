@@ -54,6 +54,55 @@ Incidental: `ProjectSpec.domain` carried two `description:` keys, so the generat
 wrong one ("Owning domain ID") on a field that takes a name.
 
 
+### Refuted at runtime the same day: the project filter never reaches the wire
+
+acmp's child-sso-federation run 49875692648 sent `GET /v3/projects?name=…` with **no `domain_id`**
+and adopted a same-named project in another domain. Cause, from oasgen-provider (#1296): rdc's
+`Observe` never runs the resolve pass — `resolveRequestFields` is called only from
+`CreateWithResult`, `Update`, `Delete` and `createDispatch`. So a **resolver-backed query parameter
+on a findby is dropped and the request is sent anyway**, turning a scoped search into an unscoped
+one. The declaration here is not wrong; rdc cannot honour it on that path. Response-direction
+mappings (`inResponse`) *are* honoured on findby, because `normalizeItems` runs inside `Observe` —
+the two directions differ, which is why the earlier entry's response mappings work.
+
+This also means **IdentityGroup has shipped broken since it was enabled**: `GroupSpec` declares no
+`domain_id` property at all (`domain` is required, as a *name*), so its filter is resolver-only by
+construction, and `name` is its only identifier. A same-named group in another domain is adopted.
+No values setting or CR shape avoids it. Worst where it is most likely: per-child domains with
+identical group names is the normal data shape for child SSO federation, not a corner case.
+
+Audit of the released chart at tag `0.4.3` (`a7aad2d9`): **`rd-group.yaml` is the only
+RestDefinition that declares a findby at all.** IdentityProject, IdentityUser and
+IdentityRoleAssignment declare none, so they cannot mis-adopt — they *wedge* instead, since their
+only existence check is `get /{id}` with an id that exists only after a successful create.
+
+**Checks changed here, behaviour-preserving where noted:**
+
+- `hack/validate-findby-identifiers.py` — **message only**. The old reason said an identifier was
+  "not a field of the generated CR spec". The runtime checks spec *then status*, so that reason is
+  incomplete; the **conclusion is still right**, because at the moment adoption must decide, status
+  is empty. Reworded to say that rather than relaxing the check — relaxing it would bless an `AND`
+  policy that breaks adoption.
+- `hack/test-findby-adoption-contract.py` — the success line claimed the decoy "is excluded by the
+  `domain_id` filter". **Declared is not sent**: that claim was false at runtime. It now states only
+  that the filter is *declared*, and prints a WARNING that the wrong-domain case is live today.
+- Same file — new **chart-wide sweep**: any findby query parameter whose *only* source is a resolver
+  is inert today and fails the check. The kind-by-kind block above it is hardcoded to IdentityDomain
+  and IdentityProject, so it could never have seen IdentityGroup, nor a resource added later.
+  IdentityGroup carries a loud, dated exemption so the check guards new resources instead of going
+  in disabled. Controls run: resolver-only on a non-exempt kind fails; restoring passes; **removing
+  the exemption fails**, proving the exemption is what passes group rather than blindness.
+
+`absenceIsAuthoritative` is deliberately **not** declared on either kind. Its precondition is a
+findby that can be trusted, and one that silently drops a narrowing filter fails it from the
+dangerous side — a false *match*, not a false absence; granting authority would make a wrong adoption
+authoritative. It also requires `identifiersMatchPolicy: AND`, and under `AND` every declared
+identifier must be present in the item **and** equal the CR's value — so a new CR adopting a
+pre-existing object fails on its server-generated id, which is empty until a create succeeds. **`AND`
+and first-sight adoption are mutually exclusive for these kinds**; `AND` is right for retrying a
+create that never landed, `OR` for adopting what already exists, and there is one policy per verb.
+(`identifiers` is immutable on the RestDefinition CRD; `identifiersMatchPolicy` is not.)
+
 ## 2026-11-28 — values.schema.json default for IdentityGroup matches values.yaml
 
 `restdefinitions.group.enabled` had `default: false` in `values.schema.json` and `true` in `values.yaml`.

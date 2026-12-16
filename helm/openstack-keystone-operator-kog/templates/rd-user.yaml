@@ -18,6 +18,13 @@ spec:
       - user.id
       - user.domain_id
     verbsDescription:
+      # ---- DO NOT ADD A findby HERE BEFORE oasgen-provider #1296 ------------------------
+      # A Keystone user name is unique only WITHIN a domain, and the Default domain already
+      # holds the service users. A findby scoped by a domain resolved from a name would have
+      # its filter silently dropped (#1296) and would adopt the first same-named user from any
+      # domain. When #1296 ships, the control to run is a same-named user in another domain --
+      # not merely "it adopted something". Delete this note once that findby exists.
+      # ------------------------------------------------------------------------------------
       - action: create
         method: POST
         path: /users

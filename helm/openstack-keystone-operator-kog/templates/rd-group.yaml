@@ -36,6 +36,19 @@ spec:
         path: /groups
         itemsPath: groups
         fieldMapping:
+          # ---- REMOVE WITH oasgen-provider #1296 ----------------------------------------
+          # A resolver-backed mapping on a findby verb is INERT. rdc's Observe never runs the
+          # resolve pass: resolveRequestFields is called only from CreateWithResult, Update,
+          # Delete and createDispatch. So the parameter below is silently dropped and the
+          # request is sent ANYWAY -- a scoped search becomes an unscoped one, and the next
+          # step adopts the first item that matches. Measured 2026-12-16 (oasgen-provider
+          # #1296). Response-direction mappings (inResponse) DO work here; only the request
+          # direction is broken. Delete this note once #1296 is released.
+          # HERE THE EFFECT IS LIVE AND SHIPPED: `name` is this findby's only identifier and
+          # GroupSpec has no domain_id property at all (`domain` is required, as a NAME), so
+          # every IdentityGroup install is on the resolver path and a same-named group in
+          # ANOTHER domain can be adopted. Do not widen this findby's use until #1296 ships.
+          # --------------------------------------------------------------------------------
           - inQuery: name
             inCustomResource: spec.name
           - inQuery: domain_id
