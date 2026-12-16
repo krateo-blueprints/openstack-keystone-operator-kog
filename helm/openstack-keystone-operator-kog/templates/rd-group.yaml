@@ -53,6 +53,10 @@ spec:
           # first is ADOPTED, its id stored. With TWO same-named groups the reconcile instead fails
           # closed ("matched 2 or more items on the declared identifiers") and the CR wedges -- so
           # the outcome turns on what exists at FIRST reconcile, not on Keystone's row order.
+          # Exposure depends on TOPOLOGY: one Keystone per tenant needs two same-named groups in two
+          # domains of that same Keystone; one Keystone shared across tenants is the exposed case,
+          # because per-tenant domains normally repeat group names. See the README section
+          # "Known limitation: IdentityGroup adoption is not domain-scoped".
           # Do not widen this findby's use until #1296 ships.
           # --------------------------------------------------------------------------------
           - inQuery: name

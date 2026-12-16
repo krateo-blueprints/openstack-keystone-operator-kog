@@ -29,8 +29,11 @@ spec:
       # created. So the outcome turns on what already exists when the CR FIRST reconciles, not on
       # the order Keystone returns rows in -- an earlier note here said "the first match wins",
       # which that run refuted.
-      # Exactly one elsewhere is the COMMON case: tenants onboarded one at a time, each with a
-      # `users` or service account of the same name, means the second CR finds the first tenant's.
+      # How exposed an install is depends on TOPOLOGY, and this was corrected after an earlier
+      # draft here overstated it: with one Keystone PER TENANT a collision needs two same-named
+      # users in two domains of that same Keystone (e.g. one in `Default` as well as the declared
+      # domain). With one Keystone SHARED across tenants it is the common state, since per-tenant
+      # domains carry the same account names -- and `Default` already holds the service users.
       # When #1296 ships, the control to run is a same-named user in another domain -- not merely
       # "it adopted something". Delete this note once that findby exists.
       # ------------------------------------------------------------------------------------

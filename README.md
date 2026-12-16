@@ -69,6 +69,42 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
+## Known limitation: `IdentityGroup` adoption is not domain-scoped
+
+`IdentityGroup` declares a domain filter on its lookup, but the filter **does not reach the wire**:
+the runtime does not resolve it on the read path (oasgen-provider #1296). The request that goes out
+is `GET /v3/groups?name=<name>`, across **every** domain.
+
+Measured on released **0.4.3** and on the branch for #42 (child-sso-federation runs `49887312977`
+and `49887306609`):
+
+| same-named groups in other domains | result |
+|---|---|
+| none | correct: the group is created in the declared domain |
+| exactly one | **it is adopted, whatever its domain**, and its id is stored |
+| two or more | the reconcile fails closed (`matched 2 or more items on the declared identifiers`) and the CR wedges with nothing created |
+
+So the outcome depends on what already exists when the CR **first reconciles**, not on the order
+Keystone returns rows in. `spec.domain` is required and `GroupSpec` has no `domain_id` field, so
+every install uses the affected path — no configuration avoids it.
+
+**How exposed you are depends on your topology:**
+
+- **One Keystone per tenant** — a collision needs two same-named groups in two domains of that
+  tenant's own Keystone, for example a tenant admin creating `admins` in `Default` as well as in the
+  domain the CR declares. Possible, but it takes a deliberate act.
+- **One Keystone shared across tenants** — this is the exposed case. Per-tenant domains normally
+  carry the same group names (`admins`, `viewers`), so *exactly one same-named group elsewhere* is
+  the common state rather than the unusual one.
+
+Until #1296 is released, on a shared Keystone either keep group names unique across domains, or
+create groups outside this chart. Note that the fail-closed path is not a safe fallback: it wedges
+the CR with nothing created.
+
+The same shape would apply to any lookup added for `IdentityUser`, with a worse blast radius, since
+user names are unique only within a domain and `Default` already holds the service users — see the
+note in `templates/rd-user.yaml`.
+
 ## Examples
 
 - [examples/composition](examples/composition/README.md) — install the operator as a
