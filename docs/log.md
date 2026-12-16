@@ -146,8 +146,10 @@ that is observed as absent should release its finalizer, whichever branch conclu
 met**, because a correctly scoped lookup finds nothing where a widened one found something. Shipping
 #1296 without #1299 would give consumers correct scoping together with a higher chance of an
 unreleasable finalizer — which on a teardown path is worse than the wrong adoption it fixes, since a
-wrong adoption is visible and recoverable while a held finalizer blocks namespace deletion. So this
-branch waits on **both**, and the fix order is a question for whoever sequences that queue.
+wrong adoption is visible and recoverable while a held finalizer blocks namespace deletion.
+
+**Settled the same evening: both fixes ship in one oasgen-provider tag**, rather than #1296 first, so
+the hazard above cannot arise. This branch waits on that single combined tag.
 
 This refutes a claim made twice in this work — that the domain findby was "sound and already
 runtime-proven" because an earlier run showed its request going out correctly scoped. That
