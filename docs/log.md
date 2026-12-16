@@ -119,14 +119,35 @@ unknown — **never completes**. The finalizer is held past 300 s, `GET /v3/doma
 during the delete, and no DELETE is ever issued. On published **0.4.3** the same delete completes in
 0–5 s with zero requests, and a re-apply then creates the domain once.
 
-Mechanism, reasoning from the declarations and pending oasgen-provider's confirmation: `DELETE
-/domains/{id}` takes its id from `status.domain.id`, which is empty when a create outcome is unknown,
-so the delete path cannot be built. On 0.4.3 there is no findby, Observe can construct no read at
-all, and the controller releases the finalizer. The findby added here gives Observe something it
-*can* run; it correctly matches nothing, and with `external-create-pending` set that not-found hits
-the latch, which reports `ResourceExists` **and** `ResourceUpToDate` — so the reconciler is told the
-object exists and is current, and never deletes it. **The adoption fix and the wedge come from the
-same declaration.**
+Mechanism. `DELETE /domains/{id}` takes its id from `status.domain.id`, which is empty when a create
+outcome is unknown, so the delete path cannot be built. On 0.4.3 there is no findby, Observe can
+construct no read at all, and the controller releases the finalizer. The findby added here gives
+Observe something it *can* run, and it correctly matches nothing. **The adoption fix and the wedge
+come from the same declaration.**
+
+What happens next is one of two Observe branches, filed as oasgen-provider **#1299**:
+
+- **(A)** the `external-create-pending` latch reports the object as existing and up to date, so no
+  DELETE is issued — this requires the Ready reason to be exactly `Pending`;
+- **(B)** ordinary not-found: the runtime dispatches a Create, the deletion guard refuses it with a
+  nil error, and the next pass repeats.
+
+**(B) is the better fit, and (A) was my guess.** The measured Ready reason is `CreateOutcomeUnknown`,
+not `Pending`, and the domain never latches. I reached for the mechanism I had most recently learned
+about instead of the one the evidence pointed at — the measured reason was in the report I was
+answering and did not match my explanation. The re-runs dump the annotations and Events while wedged
+to settle A from B.
+
+The fix is correspondingly broader than the one first written here: **a CR with a `deletionTimestamp`
+that is observed as absent should release its finalizer, whichever branch concluded the absence.**
+"A delete must not consult the latch" is necessary and not sufficient — it would leave (B) wedging.
+
+**Sequencing hazard, and it inverts the obvious order: #1296's fix makes #1299 MORE likely to be
+met**, because a correctly scoped lookup finds nothing where a widened one found something. Shipping
+#1296 without #1299 would give consumers correct scoping together with a higher chance of an
+unreleasable finalizer — which on a teardown path is worse than the wrong adoption it fixes, since a
+wrong adoption is visible and recoverable while a held finalizer blocks namespace deletion. So this
+branch waits on **both**, and the fix order is a question for whoever sequences that queue.
 
 This refutes a claim made twice in this work — that the domain findby was "sound and already
 runtime-proven" because an earlier run showed its request going out correctly scoped. That
