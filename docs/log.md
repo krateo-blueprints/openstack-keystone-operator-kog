@@ -88,6 +88,22 @@ same-named object elsewhere is the common case for per-tenant onboarding, not th
 project control behaved identically (run 49885469714): `GET /v3/projects?name=…`, no `domain_id`,
 other-domain project adopted.
 
+A read-only sweep by oasgen-provider then found a **third** affected kind, failing differently and
+more plainly: **`IdentityGroupRoleAssignment` cannot be observed at all.** Its `get` takes all three
+path ids from lookups with no spec fallback, so on the read path the placeholders are never filled
+and the request is refused before it is sent; `create` and `delete` resolve, so the grant is made at
+Keystone while the CR never goes `Ready`. No collision and no timing window — every instance from
+its first reconcile — and `group_role_assignment.enabled` is **`true` by default**, so a default
+install is affected. Verified here against `0.4.3` and `c542c2a`.
+
+**The sweep added above did not catch it, and has been widened.** It inspected `findby` verbs and
+`inQuery` parameters only, so a resolver-only `inPath` on a `get` was outside its own scan — the
+same shape of gap as the hardcoded kind list it replaced, found the same way: by someone checking
+the place the detector did not look. It now covers both read actions (`get`, `findby`) and both
+parameter locations (`inPath`, `inQuery`), and distinguishes the two consequences — an unscoped
+request versus a request that is never sent. Write verbs are deliberately not flagged, since they do
+resolve; the negative control asserts exactly four warnings rather than ten.
+
 **Checks changed here, behaviour-preserving where noted:**
 
 - `hack/validate-findby-identifiers.py` — **message only**. The old reason said an identifier was

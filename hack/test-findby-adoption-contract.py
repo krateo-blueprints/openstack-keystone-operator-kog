@@ -237,41 +237,57 @@ def main():
         if DECOY["domain_id"] == CR_PROJECT["project"]["domain_id"]:
             fails.append("negative control is broken: the decoy shares the CR's domain")
 
-    # ---- chart-wide sweep: a filter whose ONLY source is a resolver is INERT today ------------
+    # ---- chart-wide sweep: a READ-PATH parameter whose ONLY source is a resolver is INERT -----
     # rdc's Observe never runs the resolve pass (resolveRequestFields is called only from
-    # CreateWithResult, Update, Delete and createDispatch), so a resolver-backed query parameter is
-    # dropped and the request is sent anyway -- a scoped search becomes unscoped. oasgen-provider
-    # #1296. The two kinds above are checked BY NAME; this sweep covers EVERY findby in the chart,
-    # including resources added later, which the hardcoded pair cannot see.
+    # CreateWithResult, Update, Delete and createDispatch), so on a READ verb a resolver-backed
+    # parameter is dropped. oasgen-provider #1296. Two distinct failures follow, and the scope of
+    # this sweep was widened after it MISSED the second one:
+    #   * a dropped QUERY filter -> the request is sent anyway, UNSCOPED, and adoption binds to the
+    #     wrong object when exactly one same-named object exists elsewhere;
+    #   * a dropped PATH parameter -> the path keeps an unresolved placeholder and the request is
+    #     refused before it is dialled, so the kind can NEVER be observed. No collision and no
+    #     timing window needed: broken for every instance from the first reconcile.
+    # Write verbs (create/update/delete) DO resolve, which is why such a kind is created at the
+    # vendor and then never reaches a successful observe.
+    READ_ACTIONS = ("get", "findby")
     resolver_only_exempt = {
-        "IdentityGroup": "SHIPPED BROKEN in 0.4.3 and earlier: GroupSpec declares no domain_id "
-                         "property at all (`domain` is required, as a NAME), so this filter is "
-                         "resolver-only by construction and a same-named group in ANOTHER domain "
-                         "IS adopted at runtime. Exempted ONLY so this check can guard new "
-                         "resources instead of going in disabled. Remove this entry, and expect "
-                         "this check to pass on its own, once oasgen-provider #1296 is released.",
+        ("IdentityGroup", "findby"):
+            "SHIPPED BROKEN in 0.4.3 and earlier: GroupSpec declares no domain_id property at all "
+            "(`domain` is required, as a NAME), so this filter is resolver-only by construction and "
+            "a same-named group in ANOTHER domain is adopted whenever exactly one exists.",
+        ("IdentityGroupRoleAssignment", "get"):
+            "SHIPPED BROKEN and ENABLED BY DEFAULT in 0.4.3: all three path ids come from lookups "
+            "(values.yaml cites oasgen-provider #555, 'lookup-supplied path ids are not spec "
+            "fields'), so the get path keeps three unresolved placeholders and the kind can never "
+            "be observed. The create and delete work, so the grant exists at Keystone while the CR "
+            "never goes Ready.",
     }
     for kind, res in sorted(rds.items()):
-        v = findby(res)
-        if not v:
-            continue
-        sources = {}
-        for m in v.get("fieldMapping", []) or []:
-            q = m.get("inQuery")
-            if not q:
+        for v in res.get("verbsDescription", []) or []:
+            action = v.get("action")
+            if action not in READ_ACTIONS:
                 continue
-            sources.setdefault(q, set()).add("spec" if m.get("inCustomResource") else "resolver")
-        for q, src in sorted(sources.items()):
-            if src != {"resolver"}:
-                continue
-            msg = ("%s findby %s: query parameter '%s' is supplied ONLY by a resolver, which rdc "
-                   "does not evaluate on Observe (oasgen-provider #1296), so the filter is dropped "
-                   "and the search goes out UNSCOPED" % (kind, v.get("path"), q))
-            if kind in resolver_only_exempt:
-                print("WARNING (known, exempted) %s" % msg)
-                print("         why tolerated: %s" % resolver_only_exempt[kind])
-            else:
-                fails.append(msg)
+            sources = {}
+            for m in v.get("fieldMapping", []) or []:
+                loc = next((k for k in ("inPath", "inQuery") if m.get(k)), None)
+                if not loc:
+                    continue
+                key = (loc, m[loc])
+                sources.setdefault(key, set()).add("spec" if m.get("inCustomResource") else "resolver")
+            for (loc, param), src in sorted(sources.items()):
+                if src != {"resolver"}:
+                    continue
+                effect = ("the request is sent UNSCOPED and adoption can bind to the wrong object"
+                          if loc == "inQuery" else
+                          "the path keeps an unresolved placeholder and the kind can NEVER be observed")
+                msg = ("%s %s %s: %s '%s' is supplied ONLY by a resolver, which rdc does not evaluate "
+                       "on a read path (oasgen-provider #1296), so %s"
+                       % (kind, action, v.get("path"), loc, param, effect))
+                if (kind, action) in resolver_only_exempt:
+                    print("WARNING (known, exempted) %s" % msg)
+                    print("         why tolerated: %s" % resolver_only_exempt[(kind, action)])
+                else:
+                    fails.append(msg)
 
     if fails:
         print("FAILURES:")

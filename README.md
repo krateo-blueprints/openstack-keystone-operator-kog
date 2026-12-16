@@ -69,10 +69,29 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
-## Known limitation: `IdentityGroup` adoption is not domain-scoped
+## Known limitations from oasgen-provider #1296
+
+The runtime does not resolve lookup-supplied values on **read** paths — only on create, update and
+delete. Three kinds in this chart are affected, in two different ways.
+
+### `IdentityGroupRoleAssignment` cannot be observed (ships enabled)
+
+Its `get` addresses `/projects/{project_id}/groups/{group_id}/roles/{role_id}`, and **all three path
+ids come from lookups** with no spec field to fall back on. On the read path they are dropped, the
+path keeps three unresolved placeholders, and the request is refused before it is sent. The `create`
+(a `PUT`) and `delete` do resolve, so **the grant is really made at Keystone and the CR then never
+reaches a successful observe** — it does not go `Ready`.
+
+This needs no name collision and no timing window: it affects every instance from its first
+reconcile. `restdefinitions.group_role_assignment.enabled` is **`true` by default**, so a default
+install is affected. Until #1296 is released, set it to `false` and grant group roles outside this
+chart, or use `IdentityRoleAssignment` (user-to-project), which addresses its path from spec fields
+and is unaffected.
+
+### `IdentityGroup` and `IdentityProject` adoption is not domain-scoped
 
 `IdentityGroup` declares a domain filter on its lookup, but the filter **does not reach the wire**:
-the runtime does not resolve it on the read path (oasgen-provider #1296). The request that goes out
+the runtime does not resolve it on the read path. The request that goes out
 is `GET /v3/groups?name=<name>`, across **every** domain.
 
 Measured on released **0.4.3** and on the branch for #42 (child-sso-federation runs `49887312977`

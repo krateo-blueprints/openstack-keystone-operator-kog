@@ -90,6 +90,18 @@ spec:
         equalsFromCustomResource: spec.role
         selectField: id
     verbsDescription:
+    # ---- THIS get CANNOT RESOLVE BEFORE oasgen-provider #1296 -------------------------------
+    # All three path ids come from lookups, with no spec field to fall back on. rdc does not run
+    # the resolve pass on a READ path (resolveRequestFields is called only from CreateWithResult,
+    # Update, Delete and createDispatch), so all three are dropped, the path keeps three unresolved
+    # placeholders, and the request is refused before it is dialled. The create and delete below DO
+    # resolve -- so the grant is really made at Keystone and this CR never goes Ready.
+    # No collision and no timing window needed: every instance, from its first reconcile.
+    # The values.yaml note citing #555 ("lookup-supplied path ids are not spec fields") describes
+    # why the ids are declared this way; #1296 is why the read path cannot honour it.
+    # Do not paper over this by adding spec fields for the ids -- `identifiers` is immutable and the
+    # ids are server-assigned. Delete this note once #1296 is released.
+    # -----------------------------------------------------------------------------------------
     - action: get
       method: GET
       path: /projects/{project_id}/groups/{group_id}/roles/{role_id}
