@@ -12,6 +12,48 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-16 — IdentityDomain and IdentityProject adopt an object that already exists
+
+Both kinds had no findby, so the only existence check was `get /{id}` with the id taken from
+`status.<envelope>.id` -- absent before the first successful create. A domain or project that
+already existed, or a create whose answer was lost (Keystone answering 5xx while starting), left the
+CR `Ready=False` with "cannot determine creation result, and never will", permanently.
+
+Neither OAS asset had anything to find by: `/domains` and `/projects` declared `post` only. Both now
+declare the list operation and a list schema whose item declares real properties (`additionalProperties:
+true` is what hid the IdentityRoleAssignment bug).
+
+**The response mappings are load-bearing, and this is the part worth remembering.** Keystone's
+envelope means the identifiers are `domain.name` / `project.name` while a list item is flat.
+rest-dynamic-controller normalises items before matching (`normalizeItems` -> `NormalizeResponseBody`,
+`4371d7e`, first tagged 0.25.0 -- `0.24.0` is the last tag without it, so this repo's `>= 0.58.0`
+floor is well clear) **but only when the findby declares response mappings**. With none it compares
+the raw item against the identifier path verbatim, nothing matches, and a no-match is acted on by
+CREATING. Confirmed by oasgen-provider along the call chain, not from the matcher alone: `isInResource`
+carries a TODO implying no response normalisation exists, and reading it by itself gives the wrong
+answer. `inResponse: id -> status.<envelope>.id` is needed for a second reason -- it populates the id
+an adopted object's get, update and delete all take `{id}` from.
+
+Identifiers were NOT touched: oasgen's RestDefinition CRD makes them immutable, so changing them
+fails `helm upgrade` on every existing install. `identifiersMatchPolicy` stays at its default OR,
+because `<envelope>.id` is not in the create body and can never resolve in spec, so AND would refuse.
+
+**Name-only matching is safe for domains and NOT for projects.** Keystone domain names are globally
+unique; a project name is unique only within a domain. `IdentityProject`'s findby therefore filters on
+`domain_id` as well as `name`, from `spec.project.domain_id` when the CR gives it and from the existing
+`domainId` lookup when it names a domain instead -- complementary because rdc skips a mapping whose
+source is absent, so an explicit id still wins and still costs no extra call. Dropping that filter
+leaves `hack/validate-findby-identifiers.py` **green** while adopting a same-named project from
+another domain, which is why `hack/test-findby-adoption-contract.py` exists and is a separate gate.
+
+Runtime adoption is not tested in this repository -- there is no rdc and no Keystone in CI. It is
+tested against a real Keystone in acmp's child-sso-federation #38 case (f), where 0.4.3 is the
+failing baseline.
+
+Incidental: `ProjectSpec.domain` carried two `description:` keys, so the generated CRD showed the
+wrong one ("Owning domain ID") on a field that takes a name.
+
+
 ## 2026-11-28 — values.schema.json default for IdentityGroup matches values.yaml
 
 `restdefinitions.group.enabled` had `default: false` in `values.schema.json` and `true` in `values.yaml`.

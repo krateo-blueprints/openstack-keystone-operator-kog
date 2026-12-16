@@ -34,6 +34,51 @@ spec:
           equalsFromCustomResource: spec.project.domain
           selectField: id
     verbsDescription:
+      # ADOPT an existing project instead of creating a second one -- same reasoning as
+      # rd-domain.yaml: the get takes {id} from status.project.id, which is absent before the
+      # first successful create, so an existing project or a lost create answer wedges the CR.
+      #
+      # BOTH query filters are required, and this is the one that bites. A project name is
+      # unique only WITHIN a domain. With `name` alone, Keystone lists same-named projects from
+      # every domain and the identifier comparison -- which can only settle the name, see below --
+      # adopts whichever came back first, silently binding the CR to a project in the wrong
+      # domain. `domain_id` scopes the query server-side so the returned page is already correct.
+      #
+      # The two domain_id mappings are complementary, not alternatives: rest-dynamic-controller
+      # SKIPS a mapping whose source is absent, so the explicit one applies when the CR gives
+      # spec.project.domain_id, and the lookup applies when it names a domain instead. This
+      # mirrors the create verb's resolver and the `domainId` lookup's own
+      # `customResourceFieldAbsent: spec.project.domain_id` guard, so an explicit id still wins
+      # and still costs no extra call.
+      #
+      # The response mappings are load-bearing for the same reason as rd-domain.yaml: item
+      # normalisation is a NO-OP unless the findby declares them, and an unmatched findby is
+      # acted on by creating. `inResponse: id -> status.project.id` additionally populates the
+      # id an adopted project's get/update/delete depend on.
+      #
+      # identifiersMatchPolicy stays at its default OR: `project.id` is not in the create body so
+      # it can never resolve in spec, and AND would refuse. Name-only matching is safe ONLY
+      # because the query above is domain-scoped -- that is what the negative control covers.
+      - action: findby
+        method: GET
+        path: /projects
+        itemsPath: projects
+        fieldMapping:
+          - inQuery: name
+            inCustomResource: spec.project.name
+          - inQuery: domain_id
+            inCustomResource: spec.project.domain_id
+          - inQuery: domain_id
+            resolver:
+              type: dependentLookup
+              when:
+                customResourceFieldPresent: spec.project.domain
+              dependentLookup:
+                name: domainId
+          - inResponse: name
+            inCustomResource: spec.project.name
+          - inResponse: id
+            inCustomResource: status.project.id
       - action: create
         method: POST
         path: /projects
