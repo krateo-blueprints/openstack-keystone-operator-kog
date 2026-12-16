@@ -72,6 +72,30 @@ def restdefs(docs):
     return out
 
 
+def resolver_only_read_params(res):
+    """Resolver-backed parameters on READ verbs, which rdc does not resolve (#1296).
+
+    Reads `verbsDescription` ONLY -- never `dependentLookups`. A dependent lookup builds its own
+    request through runDependentLookups; a verb's parameters go through BuildCallConfig with its
+    fieldMapping, and #1296 is the second only. Returns (action, location, parameter, path) tuples.
+    """
+    out = []
+    for v in res.get("verbsDescription", []) or []:
+        if v.get("action") not in ("get", "findby"):
+            continue
+        sources = {}
+        for m in v.get("fieldMapping", []) or []:
+            loc = next((k for k in ("inPath", "inQuery") if m.get(k)), None)
+            if not loc:
+                continue
+            sources.setdefault((loc, m[loc]), set()).add(
+                "spec" if m.get("inCustomResource") else "resolver")
+        for (loc, param), src in sorted(sources.items()):
+            if src == {"resolver"}:
+                out.append((v.get("action"), loc, param, v.get("path")))
+    return out
+
+
 def findby(res):
     for v in res.get("verbsDescription", []) or []:
         if v.get("action") == "findby":
@@ -180,7 +204,27 @@ def main():
         for f in fails:
             print("  -", f)
         sys.exit(1)
-    print("self-check: 5 detector cases behave")
+    # Control for the scope boundary: a kind whose dependentLookup query omits a filter, while its
+    # verbs are clean, must come back CLEAN -- that is another function's defect, not #1296's.
+    lookup_only = {
+        "dependentLookups": [{"name": "domainId", "method": "GET", "path": "/domains",
+                              "parameters": [{"inQuery": "name", "inCustomResource": "spec.domain"}]}],
+        "verbsDescription": [
+            {"action": "get", "path": "/things/{id}",
+             "fieldMapping": [{"inPath": "id", "inCustomResource": "status.id"}]},
+            {"action": "create", "path": "/things",
+             "fieldMapping": [{"inBody": "domain_id",
+                               "resolver": {"type": "dependentLookup",
+                                            "dependentLookup": {"name": "domainId"}}}]},
+        ],
+    }
+    flagged = resolver_only_read_params(lookup_only)
+    if flagged:
+        fails.append("self-check: the sweep flagged %s on a kind whose only resolver is on CREATE "
+                     "and whose lookup query is its own request -- that over-reports a different "
+                     "defect as #1296" % (flagged,))
+
+    print("self-check: 6 detector cases behave (incl. lookup queries out of scope)")
 
     rds = restdefs(render(CHART))
     checked = 0
@@ -249,6 +293,13 @@ def main():
     #     timing window needed: broken for every instance from the first reconcile.
     # Write verbs (create/update/delete) DO resolve, which is why such a kind is created at the
     # vendor and then never reaches a successful observe.
+    #
+    # SCOPE BOUNDARY, deliberate: this reads `verbsDescription` ONLY, never `dependentLookups`.
+    # A dependent lookup builds its OWN request through runDependentLookups; a verb's parameters go
+    # through BuildCallConfig with its fieldMapping, and #1296 is the second only. A lookup whose
+    # own query omits a filter is a DIFFERENT defect in a different function, which #1296's fix does
+    # not touch, so flagging it here would over-report. `test_lookup_queries_are_out_of_scope`
+    # below holds that line.
     READ_ACTIONS = ("get", "findby")
     resolver_only_exempt = {
         ("IdentityGroup", "findby"):
@@ -265,31 +316,18 @@ def main():
             "against the #1296 fix branch reports.",
     }
     for kind, res in sorted(rds.items()):
-        for v in res.get("verbsDescription", []) or []:
-            action = v.get("action")
-            if action not in READ_ACTIONS:
-                continue
-            sources = {}
-            for m in v.get("fieldMapping", []) or []:
-                loc = next((k for k in ("inPath", "inQuery") if m.get(k)), None)
-                if not loc:
-                    continue
-                key = (loc, m[loc])
-                sources.setdefault(key, set()).add("spec" if m.get("inCustomResource") else "resolver")
-            for (loc, param), src in sorted(sources.items()):
-                if src != {"resolver"}:
-                    continue
-                effect = ("the request is sent UNSCOPED and adoption can bind to the wrong object"
-                          if loc == "inQuery" else
-                          "the path keeps an unresolved placeholder and the kind can NEVER be observed")
-                msg = ("%s %s %s: %s '%s' is supplied ONLY by a resolver, which rdc does not evaluate "
-                       "on a read path (oasgen-provider #1296), so %s"
-                       % (kind, action, v.get("path"), loc, param, effect))
-                if (kind, action) in resolver_only_exempt:
-                    print("WARNING (known, exempted) %s" % msg)
-                    print("         why tolerated: %s" % resolver_only_exempt[(kind, action)])
-                else:
-                    fails.append(msg)
+        for action, loc, param, path in resolver_only_read_params(res):
+            effect = ("the request is sent UNSCOPED and adoption can bind to the wrong object"
+                      if loc == "inQuery" else
+                      "the path keeps an unresolved placeholder and the kind can NEVER be observed")
+            msg = ("%s %s %s: %s '%s' is supplied ONLY by a resolver, which rdc does not evaluate "
+                   "on a read path (oasgen-provider #1296), so %s"
+                   % (kind, action, path, loc, param, effect))
+            if (kind, action) in resolver_only_exempt:
+                print("WARNING (known, exempted) %s" % msg)
+                print("         why tolerated: %s" % resolver_only_exempt[(kind, action)])
+            else:
+                fails.append(msg)
 
     if fails:
         print("FAILURES:")

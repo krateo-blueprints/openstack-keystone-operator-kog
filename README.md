@@ -74,6 +74,11 @@ must be disabled before it can be deleted. Full surface:
 The runtime does not resolve lookup-supplied values on **read** paths — only on create, update and
 delete. Three kinds in this chart are affected, in two different ways.
 
+Note which versions each applies to: `IdentityGroupRoleAssignment` and `IdentityGroup` are affected
+in **0.4.3 and earlier** as well as here, while `IdentityProject` is affected **only from this
+version**, because its lookup is introduced by the same change that documents it. If you are on
+0.4.3, two kinds are affected, not three.
+
 ### `IdentityGroupRoleAssignment` cannot be observed (ships enabled)
 
 Its `get` addresses `/projects/{project_id}/groups/{group_id}/roles/{role_id}`, and **all three path
