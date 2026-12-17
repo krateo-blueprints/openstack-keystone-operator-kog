@@ -53,3 +53,26 @@ compare its sha256 with the `digest` of the `X.Y.Z` entry in the blueprints inde
 > The [`lint.yaml`](../.github/workflows/lint.yaml) workflow also runs the shared `lint-docs` job
 > and the `values.schema.json` gate (`hack/check-schema-required.py`) on every pull request and
 > every push to `main`. Keep both green: a tag on a commit whose lint run failed is refused.
+
+## Pre-releases
+
+To test a commit through the production path before any tag, dispatch
+[`prerelease.yaml`](../.github/workflows/prerelease.yaml) (`ref`, optional `base`). It publishes the
+chart to `oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog` at
+`X.Y.Z-main.g<sha7>` (a commit on `main`) or `X.Y.Z-dev.g<sha7>` (any other commit), and attaches the
+stamped CompositionDefinition and the examples, restamped to the pre-release's apiVersion, to the run as the
+artifact `prerelease-<version>`:
+
+```console
+$ gh run download <run-id> -R krateo-blueprints/openstack-keystone-operator-kog -n prerelease-<version> -D ./prerelease
+$ kubectl apply -f ./prerelease/compositiondefinition-openstack-keystone-operator-kog.yaml
+$ kubectl apply -f ./prerelease/examples/composition.yaml
+```
+
+`X.Y.Z` is `base`, by default the next patch after the newest release tag, so the pre-release sorts before
+the release it precedes. It never reaches the Marketplace index and creates no tag or GitHub release: the
+workflow holds only `contents: read` and `packages: write`, calls no reusable workflow and uses no secret
+but `GITHUB_TOKEN`. It refuses a commit on which `lint.yaml` never succeeded. Helm resolves an OCI chart
+with no `--version` to the newest non-pre-release, so a pre-release is installed only by its exact
+version. `hack/validate-prerelease-channel.py` checks all of this on every pull request and mutates the
+workflow to prove each check fires.
