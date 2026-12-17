@@ -91,12 +91,14 @@ For the per-field request shapes, read the OAS subsets in `chart/assets/` (e.g.
 (`POST`/`PATCH /projects`, returned by `GET /projects/{id}`). A `key=value` tag is the string
 `key=value`. Keystone forbids empty tags and tags containing `/` or `,`.
 
-- **Drift.** The controller compares the spec's list with Keystone's, element by element and in order,
-  so list the tags **sorted**; the RestDefinition sorts what it sends and what it reads, so the two sides
-  compare like with like. A tag changed, removed or reordered out of band is drift and the update sends the
-  spec's whole list (Keystone replaces the list), which also removes tags added out of band.
-- **Limit.** Only the spec's elements are compared, so a tag added out of band that sorts after all of the
-  spec's tags is not detected until some other update sends the list.
+- **Drift is exact set equality.** The property is declared `uniqueItems: true`, so the generated CRD
+  marks it `x-kubernetes-list-type: set` and rest-dynamic-controller compares it as a set: order does not
+  matter, and a tag changed, removed OR added out of band is drift. The update sends the spec's whole list
+  (Keystone replaces the list), which restores it exactly. No sort transform is involved.
+- **Needs rest-dynamic-controller / oasgen-provider >= 0.62.0** (set-typed arrays, #617 and the
+  length check, #76). On an older controller the list is compared positionally and prefix-wise: list tags
+  in the order Keystone returns them, and a tag added out of band is not seen as drift.
+- Tags in a CR must be unique (the apiserver refuses duplicates).
 - A project with no `tags` in the spec is left alone: nothing is sent and nothing is compared.
 
 ## `IdentityGroup` and `IdentityGroupRoleAssignment` (0.3.0)

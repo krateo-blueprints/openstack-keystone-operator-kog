@@ -29,7 +29,7 @@ spec:
     domain_id: default
     description: Created by keystone-kog
     enabled: true
-    # Native Keystone tags, listed sorted (key=value strings). Drift on them is restored by the update.
+    # Native Keystone tags (key=value strings, a set: order does not matter). Drift on them is restored by the update.
     tags:
       - cost-center=1234
       - environment=demo

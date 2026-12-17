@@ -33,7 +33,8 @@ spec:
           whereField: name
           equalsFromCustomResource: spec.project.domain
           selectField: id
-    # spec.project.tags -> Keystone's native project tags (PATCH replaces the whole list, so drift is restored exactly).
+    # spec.project.tags -> Keystone's native project tags. The array is declared uniqueItems, so the controller
+    # compares it as a set (order-insensitive, exact); PATCH replaces the whole list, so drift is restored exactly.
     verbsDescription:
       - action: create
         method: POST
@@ -48,17 +49,13 @@ spec:
                 name: domainId
         # `domain` is the lookup's input, not a Keystone field: never send it.
         requestTransform:
-          inline: '.project |= (del(.domain) | if (.tags | type) == "array" then .tags |= sort else . end)'
+          inline: '.project |= del(.domain)'
       - action: get
         method: GET
         path: /projects/{id}
         fieldMapping:
           - inPath: id
             inCustomResource: status.project.id
-        # The drift comparison is order-sensitive and Keystone does not promise an order: sort the
-        # remote tags so they compare with the (sorted) spec tags.
-        responseTransform:
-          inline: 'if (.project.tags | type) == "array" then .project.tags |= sort else . end'
       - action: update
         method: PATCH
         path: /projects/{id}
@@ -66,7 +63,7 @@ spec:
           - inPath: id
             inCustomResource: status.project.id
         requestTransform:
-          inline: '.project |= (del(.domain) | if (.tags | type) == "array" then .tags |= sort else . end)'
+          inline: '.project |= del(.domain)'
       - action: delete
         method: DELETE
         path: /projects/{id}

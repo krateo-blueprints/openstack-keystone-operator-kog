@@ -16,13 +16,14 @@ Curated history; release notes live in GitHub Releases.
 
 `IdentityProject` accepts `spec.project.tags`, an array of strings written to Keystone's own project tags
 on create and on update (Keystone's `PATCH /projects/{id}` replaces the whole list). The get response
-carries them too, so a tag changed, removed or reordered out of band is drift and the update restores
-the spec's list. A `key=value` tag is the string `key=value`. The RestDefinition sorts the list in the
-request and in the get response, because the controller's drift comparison is ordered: list tags in
-sorted order. Additive: a project without `tags` is unchanged. Limit, from the controller's comparison
-rule: only the CR's elements are compared, so a tag ADDED out of band that sorts after every spec tag is
-not seen as drift until some other update sends the list. Gated in CI by `hack/test-project-tags.py`
-(the rendered CRD schema, the jq transforms and a model of the drift rule, with a negative control).
+carries them too, so drift is seen and the update restores the spec's list. A `key=value` tag is the string
+`key=value`. The array is declared `uniqueItems: true`, which the controller reads as a set: order-
+insensitive and exact, so a tag changed, removed or added out of band is drift, with no sort transform.
+Measured with the real comparer of rest-dynamic-controller 1.0.0 (oasgen-provider tag 1.0.0): equal and
+reordered tags give no drift; changed, removed, added (first, middle or last) and duplicated remote tags
+give drift. Needs a controller >= 0.62.0; before it the list is compared positionally. Additive: a project
+without `tags` is unchanged. Gated in CI by `hack/test-project-tags.py` (the rendered CRD schema, the verbs'
+transforms and a model of the set rule, with negative controls).
 
 ## 2026-11-13 — 0.4.1: the auth-bridge survives a password rotation
 

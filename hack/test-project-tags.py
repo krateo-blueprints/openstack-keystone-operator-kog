@@ -7,14 +7,15 @@ RestDefinition and its OAS ConfigMap:
   1. the create body (POST /projects) and the update body (PATCH /projects/{id}) have
      project.tags, an array of strings: oasgen builds the CRD's spec.project.tags from this;
   2. the get response (GET /projects/{id}) has project.tags, so drift on tags is observable;
-  3. the verbs' jq transforms (run with the real `jq`) sort tags on the way out and in, leave a project
-     without tags untouched and still drop `domain` on create/update;
-  4. a model of rest-dynamic-controller's drift rule (ordered, only the CR's elements compared, see
-     internal/tools/comparison/comparison.go) reports drift when the remote tags differ from the spec
-     and none when they match, so the update verb is reached with the spec's tags.
+  3. the tags property is declared `uniqueItems: true` with string items on all three: that is what makes
+     rest-dynamic-controller (>= 0.62.0, #617) compare it as a SET, order-insensitively and exactly, so no
+     sort transform is needed, and the verbs carry none (create/update only drop `domain`);
+  4. a model of that set rule reports drift when a remote tag is added, removed or changed and none when the
+     remote holds the same tags in any order, so the update is reached with the spec's tags. (Measured on
+     rest-dynamic-controller 1.0.0 with the real comparer: see docs/log.md.)
 
 SELF-TEST (negative control). The same checks run on a mutant of the render with every `tags` property
-removed (the chart before this change): every schema check must FAIL on it, otherwise the gate proves
+removed (the chart before this change), and one with `uniqueItems` removed: every schema check must FAIL on them, otherwise the gate proves
 nothing. Exit 0 = all green. Needs helm, jq and pyyaml.
 """
 import copy
@@ -65,14 +66,14 @@ def tags_prop(oas, schema):
 
 
 def is_string_array(p):
-    return bool(p) and p.get("type") == "array" and p.get("items", {}).get("type") == "string"
+    return bool(p) and p.get("type") == "array" and p.get("items", {}).get("type") == "string" and p.get("uniqueItems") is True
 
 
 def schema_checks(oas):
     return {
-        "create body has project.tags (array of string)": is_string_array(tags_prop(oas, body_schema(oas, "/projects", "post"))),
-        "update body has project.tags (array of string)": is_string_array(tags_prop(oas, body_schema(oas, "/projects/{id}", "patch"))),
-        "get response has project.tags (array of string)": is_string_array(tags_prop(oas, resp_schema(oas, "/projects/{id}", "get", "200"))),
+        "create body has project.tags (unique array of string)": is_string_array(tags_prop(oas, body_schema(oas, "/projects", "post"))),
+        "update body has project.tags (unique array of string)": is_string_array(tags_prop(oas, body_schema(oas, "/projects/{id}", "patch"))),
+        "get response has project.tags (unique array of string)": is_string_array(tags_prop(oas, resp_schema(oas, "/projects/{id}", "get", "200"))),
     }
 
 
@@ -82,8 +83,8 @@ def jq(expr, doc):
 
 
 def compare_existing(cr, remote):
-    """Model of comparison.CompareExisting: keys absent on either side ignored, slices ordered and
-    prefix-compared (the CR's elements only), scalars by value."""
+    """Model of Comparer.CompareExisting on rest-dynamic-controller 1.0.0: keys absent on either side
+    ignored, a set-typed array an exact multiset, scalars by value."""
     for k, v in cr.items():
         if k not in remote:
             continue
@@ -92,7 +93,7 @@ def compare_existing(cr, remote):
             if not compare_existing(v, rv):
                 return False
         elif isinstance(v, list):
-            if len(v) > len(rv) or any(a != b for a, b in zip(v, rv)):
+            if sorted(v) != sorted(rv):  # uniqueItems + scalar items: an exact multiset (comparison.go compareAsMultiset)
                 return False
         elif v != rv:
             return False
@@ -117,30 +118,30 @@ def main():
     for action in ("create", "update"):
         expr = verbs[action].get("requestTransform", {}).get("inline", ".")
         out = jq(expr, {"project": {"name": "p", "domain": "d", "tags": ["b=2", "a=1"]}})
-        check(f"{action}: tags sorted, domain dropped", out == {"project": {"name": "p", "tags": ["a=1", "b=2"]}})
-        out = jq(expr, {"project": {"name": "p", "domain": "d"}})
-        check(f"{action}: no tags -> no tags key added", out == {"project": {"name": "p"}})
-    gexpr = verbs["get"].get("responseTransform", {}).get("inline", ".")
-    check("get verb declares a responseTransform", "responseTransform" in verbs["get"])
-    check("get: remote tags sorted", jq(gexpr, {"project": {"id": "1", "tags": ["z", "a=1"]}}) == {"project": {"id": "1", "tags": ["a=1", "z"]}})
-    check("get: response without tags untouched", jq(gexpr, {"project": {"id": "1"}}) == {"project": {"id": "1"}})
+        check(f"{action}: domain dropped, tags sent as given", out == {"project": {"name": "p", "tags": ["b=2", "a=1"]}})
+    check("get declares no responseTransform (set semantics need none)", "responseTransform" not in verbs["get"])
 
-    print("drift (model of the controller's comparison)")
+    print("drift (model of the controller's set comparison)")
     spec = {"project": {"name": "p", "tags": ["a=1", "b=2"]}}
-    remote = lambda tags: jq(gexpr, {"project": {"name": "p", "id": "1", "tags": tags}})
-    check("remote tags equal the spec (any remote order) -> no update", compare_existing(spec, remote(["b=2", "a=1"])))
+    remote = lambda tags: {"project": {"name": "p", "id": "1", "tags": tags}}
+    check("remote holds the same tags in another order -> no update", compare_existing(spec, remote(["b=2", "a=1"])))
     check("remote tag value changed -> drift -> update", not compare_existing(spec, remote(["a=1", "b=3"])))
     check("remote tag removed -> drift -> update", not compare_existing(spec, remote(["a=1"])))
+    check("remote tag added -> drift -> update", not compare_existing(spec, remote(["a=1", "b=2", "c=3"])))
     update_body = jq(verbs["update"]["requestTransform"]["inline"], spec)
-    check("the update body carries the spec's tags", update_body.get("project", {}).get("tags") == ["a=1", "b=2"])
+    check("the update body carries the spec's tags", sorted(update_body.get("project", {}).get("tags", [])) == ["a=1", "b=2"])
 
     print("self-test (negative control: the chart before this change)")
     mutant = copy.deepcopy(oas)
     for s in mutant["components"]["schemas"].values():
         s.get("properties", {}).pop("tags", None)
-    res = schema_checks(mutant)
-    for d, ok in res.items():
+    for d, ok in schema_checks(mutant).items():
         check(f"mutant without tags FAILS: {d}", not ok)
+    nounique = copy.deepcopy(oas)
+    for s in nounique["components"]["schemas"].values():
+        (s.get("properties", {}).get("tags") or {}).pop("uniqueItems", None)
+    for d, ok in schema_checks(nounique).items():
+        check(f"mutant without uniqueItems FAILS: {d}", not ok)
 
     if fails:
         print(f"\n{len(fails)} failure(s)")
