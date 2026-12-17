@@ -52,3 +52,14 @@ The top-level README holds exactly one declaration:
 - `check-schema-required.py`: no `required` key in values.schema.json that values.yaml defaults.
 - `test-auth-bridge.py`: the auth-bridge against a fake Keystone.
 - `validate-docs-no-published-credentials.py`: no OpenStack-Helm published password in the docs.
+
+## release-version.sh and validate-prerelease-channel.py
+
+`release-version.sh` is the one place that decides the two version shapes: a release `X.Y.Z` (a tag, published to
+GHCR and the Marketplace index by `release-tag.yaml`) and a pre-release `X.Y.Z-main.g<sha7>` or
+`X.Y.Z-dev.g<sha7>` (published to GHCR only by `prerelease.yaml`). `derive` prints the pre-release version of a
+commit: the base is the next patch after the newest release tag unless given, and whether the commit is on
+`origin/main` is measured, never assumed. `validate-prerelease-channel.py` is the gate: it checks that
+`prerelease.yaml` can write neither the index, a release nor a tag, runs the version table and `derive` in a
+throwaway repository, and proves each check on mutated copies of the script and the workflow. Adapted from
+openstack-cinder-provider-kog.

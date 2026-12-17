@@ -98,7 +98,9 @@ Guided walk-through with a Horizon screenshot: [docs/quickstart.md](docs/quickst
 [`release-chart`](.github/workflows/release-tag.yaml) workflow, which packages and pushes
 the chart to `oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog` — the
 artifact the `CompositionDefinition` points at. Release runbook:
-[docs/release.md](docs/release.md).
+[docs/release.md](docs/release.md). To test a commit before its tag, `prerelease.yaml` (dispatch) publishes
+`X.Y.Z-main.g<sha7>` to GHCR only, with the stamped CompositionDefinition as a run artifact
+([docs/release.md](docs/release.md), "Pre-releases").
 
 ## License
 
