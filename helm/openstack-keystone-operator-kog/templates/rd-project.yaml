@@ -33,6 +33,8 @@ spec:
           whereField: name
           equalsFromCustomResource: spec.project.domain
           selectField: id
+    # spec.project.tags -> Keystone's native project tags. The array is declared uniqueItems, so the controller
+    # compares it as a set (order-insensitive, exact); PATCH replaces the whole list, so drift is restored exactly.
     verbsDescription:
       - action: create
         method: POST

@@ -43,6 +43,24 @@ components:
           type: string
         is_domain:
           type: boolean
+        tags:
+          type: array
+          uniqueItems: true
+          maxItems: 80
+          description: |
+            Native Keystone project tags (an array of strings, set on create and replaced on update). The
+            list is exactly what Keystone stores: an update sends the whole list, so a tag added out of band
+            is removed on the next update. The limits are Keystone's own, enforced here so a bad tag is
+            refused at admission rather than by a 400 in the reconcile loop (keystone/resource/schema.py
+            _project_tag_name_properties and _project_tags_list_properties, stable/2026.1): at most 80
+            tags, unique, each 1 to 255 characters and matching `^[^,/]*$` (no `/`, no `,`). Key=value
+            tags are written as the string `key=value`. `uniqueItems` makes the controller compare the list as a SET (order does
+            not matter), so any added, removed or changed tag is drift.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: '^[^,/]*$'
     ProjectCreateRequest:
       type: object
       required:
@@ -63,6 +81,12 @@ components:
           type: boolean
         description:
           type: string
+        tags:
+          type: array
+          uniqueItems: true
+          description: Native Keystone project tags, as stored.
+          items:
+            type: string
     Named:
       type: object
       properties:
