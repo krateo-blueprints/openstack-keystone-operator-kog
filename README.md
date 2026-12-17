@@ -69,6 +69,29 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
+## Never clear the create-pending annotation on a POST-created kind
+
+If a resource latches with a `PendingReferent` create-decline (oasgen-provider #1302), removing
+`krateo.io/external-create-not-requested` releases it. **Do not do this on a kind this chart creates
+with `POST`.** After recovery the runtime calls `Create` **twice, deterministically**
+(unstructured-runtime #191) -- so on a kind whose id is assigned by the server, the release produces
+a **duplicate object**, not a recovered one. This is a known effect, not a risk.
+
+| created with `PUT` (id is in the path -- a second create overwrites, so release is safe) | created with `POST` (id assigned by Keystone -- **release duplicates**) |
+|---|---|
+| `IdentityProvider`, `FederationProtocol`, `Mapping`, `RoleAssignment`, `GroupRoleAssignment` | `IdentityApplicationCredential`, `IdentityDomain`, `IdentityGroup`, `IdentityProject`, `IdentityRole`, `IdentityUser` |
+
+**`IdentityApplicationCredential` is the one that does real damage.** Keystone returns an application
+credential's secret **once, at creation**. A duplicate created by the release is a live credential
+that nobody holds the secret for, that no CR references, and that does not expire when the CR is
+deleted. Treat clearing the annotation on one as creating an unrecoverable credential.
+
+Keystone refuses some duplicates on its own -- a domain or project name collision answers `409` --
+but that is the **vendor's** uniqueness rule, not a guarantee from this chart, and it does not cover
+every kind above. Do not rely on it.
+
+Until #1302 and #191 are fixed, a latched POST-created resource has **no supported in-place remedy**.
+
 ## `auth-bridge` reporting Ready does not mean Keystone is usable
 
 The `auth-bridge` readiness probe (`GET /_bridge/ready`) reports whether the bridge itself is
