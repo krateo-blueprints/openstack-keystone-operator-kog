@@ -53,6 +53,15 @@ jobs:
           python3 -m pip install --quiet openstacksdk
           python3 hack/test-auth-bridge.py
 
+      # Gating. IdentityProject must carry Keystone's native project tags: spec.project.tags in the
+      # create and update bodies and in the get response (so tag drift is seen and the PATCH restores
+      # it), with the tag list sorted on both sides. Self-tests on a mutant without the field.
+      - name: IdentityProject native tags (hack/test-project-tags.py)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 hack/test-project-tags.py
+
       - name: helm template + lint every chart (informational)
         run: |
           set -uo pipefail

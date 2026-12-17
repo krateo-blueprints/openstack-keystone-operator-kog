@@ -29,6 +29,10 @@ spec:
     domain_id: default
     description: Created by keystone-kog
     enabled: true
+    # Native Keystone tags, listed sorted (key=value strings). Drift on them is restored by the update.
+    tags:
+      - cost-center=1234
+      - environment=demo
 ---
 apiVersion: identity.openstack.krateo.io/v1alpha1
 kind: IdentityUser

@@ -12,6 +12,18 @@ timestamp: 2026-08-11T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-17 — 0.4.4: native Keystone tags on IdentityProject
+
+`IdentityProject` accepts `spec.project.tags`, an array of strings written to Keystone's own project tags
+on create and on update (Keystone's `PATCH /projects/{id}` replaces the whole list). The get response
+carries them too, so a tag changed, removed or reordered out of band is drift and the update restores
+the spec's list. A `key=value` tag is the string `key=value`. The RestDefinition sorts the list in the
+request and in the get response, because the controller's drift comparison is ordered: list tags in
+sorted order. Additive: a project without `tags` is unchanged. Limit, from the controller's comparison
+rule: only the CR's elements are compared, so a tag ADDED out of band that sorts after every spec tag is
+not seen as drift until some other update sends the list. Gated in CI by `hack/test-project-tags.py`
+(the rendered CRD schema, the jq transforms and a model of the drift rule, with a negative control).
+
 ## 2026-11-13 — 0.4.1: the auth-bridge survives a password rotation
 
 Measured by the OpenStack blueprint on GKE: after its upgrade rotated the Keystone admin password, the

@@ -43,6 +43,17 @@ components:
           type: string
         is_domain:
           type: boolean
+        tags:
+          type: array
+          description: |
+            Native Keystone project tags (an array of strings, set on create and replaced on update). The
+            list is exactly what Keystone stores: an update sends the whole list, so a tag added out of band
+            is removed on the next update. A tag must not be empty, contain `/` or `,`, or exceed 255
+            characters (Keystone allows at most 80 tags per project). Key=value tags are written as the
+            string `key=value`. The RestDefinition sorts the list on the way out and in, so list tags in
+            sorted order: the drift comparison is order-sensitive.
+          items:
+            type: string
     ProjectCreateRequest:
       type: object
       required:
@@ -63,6 +74,11 @@ components:
           type: boolean
         description:
           type: string
+        tags:
+          type: array
+          description: Native Keystone project tags, as stored (sorted by the RestDefinition).
+          items:
+            type: string
     Named:
       type: object
       properties:

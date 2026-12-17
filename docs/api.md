@@ -85,6 +85,20 @@ Kinds and their Keystone endpoints are listed in [overview.md](overview.md#the-r
 For the per-field request shapes, read the OAS subsets in `chart/assets/` (e.g.
 `chart/assets/project.yaml`).
 
+## `IdentityProject` tags (0.4.4)
+
+`spec.project.tags` is a list of strings stored as Keystone's native project tags
+(`POST`/`PATCH /projects`, returned by `GET /projects/{id}`). A `key=value` tag is the string
+`key=value`. Keystone forbids empty tags and tags containing `/` or `,`.
+
+- **Drift.** The controller compares the spec's list with Keystone's, element by element and in order,
+  so list the tags **sorted**; the RestDefinition sorts what it sends and what it reads, so the two sides
+  compare like with like. A tag changed, removed or reordered out of band is drift and the update sends the
+  spec's whole list (Keystone replaces the list), which also removes tags added out of band.
+- **Limit.** Only the spec's elements are compared, so a tag added out of band that sorts after all of the
+  spec's tags is not detected until some other update sends the list.
+- A project with no `tags` in the spec is left alone: nothing is sent and nothing is compared.
+
 ## `IdentityGroup` and `IdentityGroupRoleAssignment` (0.3.0)
 
 `IdentityGroup` is a flat resource: `spec.name`, `spec.domain` (a domain **name**, resolved to its
