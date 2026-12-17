@@ -81,14 +81,23 @@ a **duplicate object**, not a recovered one. This is a known effect, not a risk.
 |---|---|
 | `IdentityProvider`, `FederationProtocol`, `Mapping`, `RoleAssignment`, `GroupRoleAssignment` | `IdentityApplicationCredential`, `IdentityDomain`, `IdentityGroup`, `IdentityProject`, `IdentityRole`, `IdentityUser` |
 
-**`IdentityApplicationCredential` is the one that does real damage.** Keystone returns an application
-credential's secret **once, at creation**. A duplicate created by the release is a live credential
-that nobody holds the secret for, that no CR references, and that does not expire when the CR is
-deleted. Treat clearing the annotation on one as creating an unrecoverable credential.
+**MEASURED: Keystone refuses every one of these duplicates.** Against real Keystone 29.1.0, a
+duplicate create by name was answered `409` on all six POST endpoints — application credential,
+domain, group, project, role and user — leaving exactly one object each, with a never-created name as
+the zero control. So the duplicate does **not** materialise on that Keystone.
 
-Keystone refuses some duplicates on its own -- a domain or project name collision answers `409` --
-but that is the **vendor's** uniqueness rule, not a guarantee from this chart, and it does not cover
-every kind above. Do not rely on it.
+An earlier revision of this section claimed a duplicate `IdentityApplicationCredential` would leave an
+unrecoverable live credential, on the reasoning that Keystone returns an application credential's
+secret only at creation. **That was wrong** — the second create is refused before any credential
+exists.
+
+**What is still true, and why this section remains.** The refusal is **Keystone's** uniqueness rule,
+not a guarantee from this chart: it was measured on one version, the chart pins no Keystone version,
+and a vendor that assigns ids server-side without a uniqueness constraint would duplicate instead. The
+chart contributes nothing to preventing it. So treat the refusal as the current behaviour of a
+dependency rather than as protection, and do not clear the annotation on a POST-created kind
+casually — verify the object count afterwards.
+
 
 Until #1302 and #191 are fixed, a latched POST-created resource has **no supported in-place remedy**.
 
