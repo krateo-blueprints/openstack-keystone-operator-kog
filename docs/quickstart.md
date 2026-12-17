@@ -4,7 +4,7 @@ title: openstack-keystone-operator-kog — quickstart
 description: Install the operator, kubectl apply an IdentityProject, and watch it appear in the Horizon dashboard — end to end from clouds.yaml Secret to a created Keystone project.
 resource: oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog
 tags: [krateo, kog, keystone, quickstart, runbook]
-timestamp: 2026-08-11T00:00:00Z
+timestamp: 2026-11-18T00:00:00Z
 ---
 
 # Quickstart — Keystone (identity) operator
@@ -35,7 +35,7 @@ clouds:
     auth:
       auth_url: http://keystone-api.openstack.svc.cluster.local:5000/v3
       username: admin
-      password: password
+      password: <your Keystone admin password>
       project_name: admin
       user_domain_name: Default
       project_domain_name: Default
@@ -43,6 +43,10 @@ clouds:
     identity_api_version: 3
     interface: internal
 ```
+
+There is no default admin password to put here: the OpenStack blueprint generates it per install
+(from 0.3.68). With that blueprint, skip `clouds.yaml` and point the auth-bridge at the Secret it
+writes instead ([openrcSecret](usage.md#credentials-from-the-openstack-blueprint-openrcsecret)).
 
 ## 2. Install the operator
 
@@ -64,7 +68,7 @@ kind: IdentityProjectConfiguration
 metadata: {name: keystone-config, namespace: krateo-system}
 spec: {authentication: {bearer: {tokenRef: {name: keystone-token, namespace: krateo-system, key: token}}}}
 ---
-apiVersion: identity.openstack.krateo.io/v1alpha1
+apiVersion: identity.openstack.krateo.io/v3-0
 kind: IdentityProject
 metadata: {name: kog-demo-project, namespace: krateo-system}
 spec:

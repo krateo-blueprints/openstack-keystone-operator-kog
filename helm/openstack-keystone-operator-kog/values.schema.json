@@ -87,13 +87,13 @@
         "group": {
           "type": "object",
           "title": "IdentityGroup",
-          "description": "Keystone /v3/groups. Disabled by default: crdgen emits an undefined Go type for the 'group' envelope property and fails CRD generation; ships ready to enable once the upstream crdgen fix lands.",
+          "description": "Keystone /v3/groups. A flat CR: the 'group' envelope is added and removed by the RestDefinition's request/responseTransform, so it is not a schema property.",
           "properties": {
             "enabled": {
               "type": "boolean",
               "title": "Enabled",
-              "description": "Emit the IdentityGroup RestDefinition (off by default due to a crdgen quirk).",
-              "default": false
+              "description": "Emit the IdentityGroup RestDefinition.",
+              "default": true
             },
             "resourceGroup": {
               "type": "string",

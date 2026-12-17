@@ -30,6 +30,10 @@ Full picture: [docs/index.md](docs/index.md) and [docs/overview.md](docs/overvie
 
 ## Install
 
+Requires **oasgen-provider >= 0.58.0**: `IdentityGroup` and `IdentityGroupRoleAssignment` need path and
+query parameters supplied by lookups ([docs/api.md](docs/api.md)). CI reads this minimum
+(`hack/validate-findby-identifiers.py`), so keep it the one place the version is stated.
+
 Prereq — Krateo's KOG provider and a `clouds.yaml` Secret:
 
 ```bash
@@ -64,7 +68,7 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 | `authBridge.cloudsSecret` | `keystone-clouds` | Secret holding `clouds.yaml` (created out-of-band). |
 | `restdefinitions.<res>.enabled` | per-resource | Toggle which `Identity*` CRDs are emitted. |
 
-`IdentityGroup` and `IdentityApplicationCredential` are off by default; `IdentityDomain`
+`IdentityApplicationCredential` is off by default (`IdentityGroup` is on); `IdentityDomain`
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 

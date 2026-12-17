@@ -35,7 +35,20 @@ permissions:
   actions: read # the lint-run check reads this repository's workflow runs
 
 jobs:
+  # krateo-blueprints/charts PUBLISHING.md rule 12: the release runs this repository's preflight before it publishes
+  # anything, and the pushing job needs it. The shared job first refuses a version that is not a plain X.Y.Z (rule
+  # 13's pattern, the one publish-chart refuses at index time), so nothing is pushed that could never be indexed;
+  # then it runs hack/release-preflight if this repository has one.
+  release-preflight:
+    uses: krateo-blueprints/charts/.github/workflows/release-preflight.yaml@70095ab05f1c5dc6c8dd39d0b1fdbbc7382a841c # 1.4.3
+    permissions:
+      contents: read
+    with:
+      version: ${{ github.ref_name }}
+
   release:
+    needs:
+      - release-preflight
     runs-on: ubuntu-latest
     env:
       # The blueprint chart: it has values.schema.json, and the repo-root
@@ -80,10 +93,10 @@ jobs:
       # and the index at different versions (PUBLISHING.md rules 1 and 7).
       - name: The Marketplace index token must be present
         env:
-          CHARTS_PUBLISH_TOKEN: ${{ secrets.CHARTS_PUBLISH_TOKEN }}
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: |
-          if [ -z "${CHARTS_PUBLISH_TOKEN}" ]; then
-            echo "::error::secret CHARTS_PUBLISH_TOKEN is not set, so this release could not reach the"
+          if [ -z "${PACKAGES_TOKEN}" ]; then
+            echo "::error::secret PACKAGES_TOKEN is not set, so this release could not reach the"
             echo "::error::Marketplace index and the Marketplace would keep installing an old version."
             exit 1
           fi
@@ -91,10 +104,10 @@ jobs:
           # into `gh secret set`) passes the API, which trims it, and then breaks git in the
           # publisher, after GHCR already holds this version (PUBLISHING.md rule 7). Refuse it
           # here. The token itself is never printed.
-          case "${CHARTS_PUBLISH_TOKEN}" in
+          case "${PACKAGES_TOKEN}" in
             *[[:space:]]*|*[[:cntrl:]]*)
-              echo "::error::secret CHARTS_PUBLISH_TOKEN contains whitespace or a control character, usually a trailing newline."
-              echo "::error::Re-save it by pasting the token at the prompt of 'gh secret set CHARTS_PUBLISH_TOKEN --org krateo-blueprints --visibility all' (not piped from echo)."
+              echo "::error::secret PACKAGES_TOKEN contains whitespace or a control character, usually a trailing newline."
+              echo "::error::Re-save it by pasting the token at the prompt of 'gh secret set PACKAGES_TOKEN --org krateo-blueprints --visibility all' (not piped from echo)."
               exit 1 ;;
           esac
 
@@ -166,7 +179,19 @@ jobs:
           done < <(find . -type f -name compositiondefinition.yaml -not -path '*/charts/*' -print0)
           echo "CompositionDefinitions stamped: $found"
 
+      # krateo-blueprints/charts PUBLISHING.md rule 14: charts are pushed through the organisation's chart-push
+      # action, whose push.sh retries GHCR's tag read-after-write race (and only that) onto the same digest. Locate
+      # mode: it outputs push.sh's path, and the next step runs it once per chart.
+      - name: Locate the shared chart push
+        id: chart-push
+        uses: krateo-platformops/.github/.github/actions/chart-push@e1d3e99215e80ae56eca4a67e9e061b2c73168b8 # 1.0.0
+
       - name: Package and push
+        env:
+          CHART_PUSH: ${{ steps.chart-push.outputs.path }}
+          # push.sh reads the manifest back with these, after the registry login above.
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
         run: |
           set -euo pipefail
           # Refuse here, before GHCR holds the version, every archive the Marketplace index's publisher
@@ -259,7 +284,7 @@ jobs:
             helm package "$dir" --version "${VERSION}" --destination /tmp/pkg
             tgz="/tmp/pkg/${name}-${VERSION}.tgz"
             gate "$name" "$tgz" blueprints || exit 1
-            helm push "$tgz" "${OCI_REPO}"
+            bash "${CHART_PUSH}" "$tgz" "${OCI_REPO}"
             echo "pushed ${name}:${VERSION}"
             # The same bytes that went to GHCR, for the index.
             cp "$tgz" charts-dist/
@@ -315,10 +340,10 @@ jobs:
           done < <(find . -type f -name compositiondefinition.yaml -not -path '*/charts/*' \
                         -not -path "./${BLUEPRINT_DIR}/compositiondefinition.yaml" -print0)
           [ ${#assets[@]} -eq 0 ] && { echo "no CompositionDefinition to publish"; exit 0; }
-          gh release view "${VERSION}" >/dev/null 2>&1 \
-            || gh release create "${VERSION}" --title "${VERSION}" --notes "Apply the attached CompositionDefinition to register this version."
-          gh release upload "${VERSION}" "${assets[@]}" --clobber
-          echo "attached: ${assets[*]}"
+          # Not `view || create`: release-notes creates the same release on the same tag push, and
+          # losing that race failed glance-kog 0.1.2 (422 "already exists"). The script treats a
+          # concurrent create as success and still fails on any other error (test-publish-release-assets.sh).
+          bash hack/publish-release-assets.sh "${VERSION}" "${assets[@]}"
 
   # The Marketplace reads https://krateo-blueprints.github.io/charts/blueprints/index.yaml and
   # installs the version its entry names. How every chart in the organisation gets there is decided
@@ -327,10 +352,10 @@ jobs:
   publish-index:
     needs: release
     # Pinned by full commit SHA (PUBLISHING.md rule 9); Dependabot proposes upgrades.
-    uses: krateo-blueprints/charts/.github/workflows/publish-chart.yaml@1e6210ab2a8b66ff1a8d6da86287e671154f44a2 # 1.0.4
+    uses: krateo-blueprints/charts/.github/workflows/publish-chart.yaml@70095ab05f1c5dc6c8dd39d0b1fdbbc7382a841c # 1.4.3
     with:
       source_repo: ${{ github.repository }}
       git_tag: ${{ github.ref_name }}
       channel: blueprints
     secrets:
-      PUBLISH_TOKEN: ${{ secrets.CHARTS_PUBLISH_TOKEN }}
+      PUBLISH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
