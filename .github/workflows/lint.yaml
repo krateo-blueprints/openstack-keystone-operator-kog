@@ -59,8 +59,11 @@ jobs:
       - name: IdentityProject native tags (hack/test-project-tags.py)
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pyyaml
-          python3 hack/test-project-tags.py
+          python3 -m pip install --quiet pyyaml jsonschema
+          docker run -d --name oasgen-render -p 8081:8081 --entrypoint /bin/oasgen-render \
+            ghcr.io/krateo-platformops/oasgen-provider:1.0.0
+          for i in $(seq 1 30); do curl -sf localhost:8081/healthz && break; sleep 1; done
+          OASGEN_RENDER_URL=http://localhost:8081/render python3 hack/test-project-tags.py
 
       - name: helm template + lint every chart (informational)
         run: |

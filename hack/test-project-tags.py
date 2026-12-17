@@ -14,18 +14,31 @@ RestDefinition and its OAS ConfigMap:
      remote holds the same tags in any order, so the update is reached with the spec's tags. (Measured on
      rest-dynamic-controller 1.0.0 with the real comparer: see docs/log.md.)
 
+  5. the Keystone limits are in the REQUEST schema, so the generated CRD refuses a bad tag at admission
+     instead of Keystone answering 400 inside a reconcile loop (keystone/resource/schema.py,
+     stable/2026.1: at most 80 unique tags, each 1-255 characters matching ^[^,/]*$). The rendered CRD
+     comes from oasgen-provider's own generator (oasgen-render), at $OASGEN_RENDER_URL: REQUIRED, the gate
+     fails without it (a gate with no input must fail). A CR with a `/` tag, a `,` tag, an empty tag, a
+     256-character tag or 81 tags is refused by the schema, and a duplicate by the list-type set marker; 80 tags and a 255-character tag are accepted.
+     The response schema stays permissive.
+
 SELF-TEST (negative control). The same checks run on a mutant of the render with every `tags` property
 removed (the chart before this change), and one with `uniqueItems` removed: every schema check must FAIL on them, otherwise the gate proves
 nothing. Exit 0 = all green. Needs helm, jq and pyyaml.
 """
 import copy
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+import urllib.request
+
+import jsonschema
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,6 +113,19 @@ def compare_existing(cr, remote):
     return True
 
 
+def crd_tags_schema(rd, oas):
+    url = os.environ.get("OASGEN_RENDER_URL")
+    if not url:
+        return None
+    req = json.dumps({"restDefinitions": [rd], "oas": {rd["spec"]["oasPath"]: yaml.safe_dump(oas)}}).encode()
+    request = urllib.request.Request(url, data=req, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=120) as r:
+        res = json.load(r)
+    crd = next(c for c in res["crds"] if c["spec"]["names"]["kind"] == rd["spec"]["resource"]["kind"])
+    root = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+    return root["properties"]["spec"]["properties"]["project"]["properties"]["tags"]
+
+
 def main():
     rd, oas = render()
     fails = []
@@ -130,6 +156,34 @@ def main():
     check("remote tag added -> drift -> update", not compare_existing(spec, remote(["a=1", "b=2", "c=3"])))
     update_body = jq(verbs["update"]["requestTransform"]["inline"], spec)
     check("the update body carries the spec's tags", sorted(update_body.get("project", {}).get("tags", [])) == ["a=1", "b=2"])
+
+    print("admission (the generated CRD's tags schema)")
+    tags = crd_tags_schema(rd, oas)
+    if tags is None:
+        check("OASGEN_RENDER_URL is set (the CRD-level checks need oasgen-render)", False)
+    else:
+        accepted = lambda value: jsonschema.Draft7Validator(tags).is_valid(value)
+        check("a normal key=value list is accepted", accepted(["a=1", "env=prod"]))
+        check("80 tags are accepted", accepted([f"t{i}" for i in range(80)]))
+        check("a 255-character tag is accepted", accepted(["x" * 255]))
+        check("81 tags are refused", not accepted([f"t{i}" for i in range(81)]))
+        check("a tag with / is refused", not accepted(["a/b"]))
+        check("a tag with , is refused", not accepted(["a,b"]))
+        check("an empty tag is refused", not accepted([""]))
+        check("a 256-character tag is refused", not accepted(["x" * 256]))
+        # A CRD cannot carry uniqueItems: oasgen turns it into x-kubernetes-list-type: set, which the
+        # apiserver enforces (a duplicate is refused) and which a JSON-schema validator does not know.
+        check("duplicates are refused by the apiserver (x-kubernetes-list-type: set)", tags.get("x-kubernetes-list-type") == "set")
+        # the response schema is not a gate on what Keystone stores
+        resp_tags = tags_prop(oas, resp_schema(oas, "/projects/{id}", "get", "200"))
+        check("the get response schema stays permissive (no maxItems, pattern or length)",
+              not ({"maxItems"} & set(resp_tags)) and not ({"pattern", "minLength", "maxLength"} & set(resp_tags["items"])))
+        loose = copy.deepcopy(oas)
+        t = loose["components"]["schemas"]["ProjectSpec"]["properties"]["tags"]
+        t.pop("maxItems"); t["items"] = {"type": "string"}
+        ltags = crd_tags_schema(rd, loose)
+        check("mutant without the limits FAILS: 81 tags refused", not (not jsonschema.Draft7Validator(ltags).is_valid([f"t{i}" for i in range(81)])))
+        check("mutant without the limits FAILS: a / tag refused", not (not jsonschema.Draft7Validator(ltags).is_valid(["a/b"])))
 
     print("self-test (negative control: the chart before this change)")
     mutant = copy.deepcopy(oas)

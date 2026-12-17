@@ -21,7 +21,7 @@ carries them too, so drift is seen and the update restores the spec's list. A `k
 insensitive and exact, so a tag changed, removed or added out of band is drift, with no sort transform.
 Measured with the real comparer of rest-dynamic-controller 1.0.0 (oasgen-provider tag 1.0.0): equal and
 reordered tags give no drift; changed, removed, added (first, middle or last) and duplicated remote tags
-give drift. Needs a controller >= 0.62.0; before it the list is compared positionally. Additive: a project
+give drift. Keystone's tag limits (80 tags, unique, 1-255 characters, no `/` or `,`; `keystone/resource/schema.py`) are in the request schema, so a bad tag is refused at admission. Needs a controller >= 0.62.0; before it the list is compared positionally. Additive: a project
 without `tags` is unchanged. Gated in CI by `hack/test-project-tags.py` (the rendered CRD schema, the verbs'
 transforms and a model of the set rule, with negative controls).
 
