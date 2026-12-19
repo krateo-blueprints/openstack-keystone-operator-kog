@@ -69,6 +69,56 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
+## Application credential secrets: supply one, or it is unrecoverable
+
+`IdentityApplicationCredential` sends a secret that Keystone returns **only in the create
+response**. This chart does not persist a vendor response body anywhere -- `additionalStatusFields`
+carries the id and the project id, never the secret -- and `GET` does not return it again. So when
+the caller supplies nothing, Keystone generates a secret that **nobody can read afterwards**: the
+credential exists and is unusable.
+
+Supply one from a Secret you already own:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: my-app-cred            # same namespace as the Custom Resource
+stringData:
+  secret: <the application credential secret>
+---
+apiVersion: identity.krateo.io/v1alpha1
+kind: IdentityApplicationCredential
+metadata:
+  name: ci-runner
+spec:
+  user_id: <owning user id>
+  application_credential:
+    name: ci-runner
+    secret_ref:
+      name: my-app-cred
+      key: secret
+```
+
+The pointer is removed from the request body before it is sent, so Keystone never receives
+`secret_ref` itself. The Secret is always read from the Custom Resource's own namespace: there is
+no field naming another one, by design in oasgen-provider rather than by convention here.
+
+Both members of `secret_ref` are required together. The resolver's guard reads `name` alone, so a
+resource carrying only `key` would pass admission, fail the guard, and create a credential with a
+Keystone-generated secret -- silently, because nothing errors on that path. Requiring both makes
+that state unrepresentable.
+
+`spec.application_credential.secret` still exists and still works, so nothing that sets it today
+breaks. It stores the value in plaintext in the Custom Resource, readable by anyone who can `get`
+the resource, which is why `secret_ref` is the documented path. If both are set, `secret_ref` wins.
+
+**What this does not do.** It does not capture a secret Keystone generated -- `secretRef` is a
+request-direction resolver, so it supplies a value, it cannot store one. A credential already
+created without `secret_ref` cannot be recovered by setting it afterwards: application credentials
+are immutable (this kind has no `update` verb), so the field is read on create and never again.
+Delete the resource and create a new one.
+
 ## Known limitation: deleting an `IdentityDomain` does not disable it first
 
 **Keystone refuses to delete a domain that is still enabled**, and this chart's `delete` issues
