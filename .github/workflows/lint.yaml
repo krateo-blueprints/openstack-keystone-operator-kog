@@ -72,6 +72,16 @@ jobs:
       - name: findby identifiers are keys of the list item (hack/validate-findby-identifiers.py)
         run: python3 hack/validate-findby-identifiers.py
 
+      # Gating, and NOT covered by the gate above: that gate proves an identifier CAN match, not that
+      # the RIGHT object is adopted. IdentityDomain and IdentityProject adopt by name, and a Keystone
+      # project name is unique only WITHIN a domain -- dropping the domain_id filter leaves the findby
+      # gate green while adopting a same-named project from another domain. Also asserts the response
+      # mappings adoption depends on: normalizeItems is a no-op without them, and rdc acts on a
+      # no-match by creating. Runtime adoption is proved against a real Keystone in acmp's
+      # child-sso-federation #38 case (f), not here. Self-checks its own detectors first.
+      - name: findby adoption contract for domain and project (hack/test-findby-adoption-contract.py)
+        run: python3 hack/test-findby-adoption-contract.py
+
       # Gating on two of three predicates. A resolver whose pointer aliases its own destination has the
       # resolved value deleted from the request immediately after it is written (stripResolverSources
       # strips because the entry HAS a resolver, not because it produced anything), and a `when` guard

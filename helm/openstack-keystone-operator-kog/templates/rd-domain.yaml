@@ -18,6 +18,39 @@ spec:
       - domain.id
       - domain.domain_id
     verbsDescription:
+      # ADOPT an existing domain instead of creating a second one. Without a findby the only
+      # existence check is `get /domains/{id}`, whose id comes from status.domain.id -- absent
+      # before the first successful create -- so a domain that already exists, or a create whose
+      # answer was lost (Keystone 5xx while starting), leaves the CR Ready=False forever with
+      # "cannot determine creation result, and never will".
+      #
+      # THE RESPONSE MAPPINGS BELOW ARE LOAD-BEARING, NOT DECORATION. rest-dynamic-controller
+      # normalises list items before matching (normalizeItems -> NormalizeResponseBody, 4371d7e,
+      # first tagged in 0.25.0; 0.24.0 is the last tag without it, so this repo's >= 0.58.0 floor
+      # is well clear of it) -- but ONLY when the findby declares response mappings. With none it
+      # compares the raw item against the identifier path verbatim, `domain.name` is simply absent
+      # from a flat item, no item matches, and a no-match is acted on by CREATING. That is the
+      # duplicate-create bug, and it is the shape IdentityRoleAssignment shipped with (fixed 0.4.2).
+      #
+      # `inResponse: id -> status.domain.id` is needed for a second reason: it is what populates
+      # status.domain.id on an ADOPTED domain, and get/update/delete all take {id} from there.
+      # Without it an adopted CR matches and is then unmanageable.
+      #
+      # identifiersMatchPolicy is left at its default OR deliberately. `domain.id` cannot be
+      # matchable -- the create body (DomainCreateRequest) carries no id, so it never resolves in
+      # spec -- and AND would therefore refuse. Matching on name alone is correct HERE because
+      # Keystone domain names are globally unique. Projects are not; see rd-project.yaml.
+      - action: findby
+        method: GET
+        path: /domains
+        itemsPath: domains
+        fieldMapping:
+          - inQuery: name
+            inCustomResource: spec.domain.name
+          - inResponse: name
+            inCustomResource: spec.domain.name
+          - inResponse: id
+            inCustomResource: status.domain.id
       - action: create
         method: POST
         path: /domains

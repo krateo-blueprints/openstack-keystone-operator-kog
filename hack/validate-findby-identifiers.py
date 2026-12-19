@@ -505,8 +505,10 @@ def check(docs, oasgen_min=SPEC_BY_NAME_MIN, exclusions=()):
                         r += " (a responseTransform is not evaluated here; express the relocation as a fieldMapping)"
                     reasons.append(r)
                 if not in_spec:
-                    reasons.append("not a field of the generated CR spec (a request mapping supplies it, or no "
-                                   "request body or parameter declares it)")
+                    reasons.append("not matchable at adoption time: not a field of the generated CR spec, "
+                                   "and status is empty until a create succeeds -- so a server-generated id "
+                                   "cannot be compared at the moment adoption has to decide (a request "
+                                   "mapping supplies it, or no request body or parameter declares it)")
                 why_not[ident] = "; ".join(reasons)
             can_match = bool(ids) and (len(matchable) == len(ids) if policy == "AND" else bool(matchable))
             for ident in ids:

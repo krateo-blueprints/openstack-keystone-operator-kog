@@ -31,3 +31,6 @@ annotations:
   krateo.io/display-name: OpenStack Keystone KOG
   krateo.io/maturity: beta
   krateoSupportedVersion: ">= 2.5.1"
+  # Comments are STRIPPED by `helm package`; annotations survive into the published chart, so a floor
+  # stated only in a comment never reaches the consumer installing it (measured in this org as #280/#365).
+  krateo.io/requires-oasgen-provider: ">= 0.58.0"
