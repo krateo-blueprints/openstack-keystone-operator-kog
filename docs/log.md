@@ -12,6 +12,27 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-16 — deleting an IdentityDomain never disables it first
+
+Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE
+/v3/domains/{id}` without disabling it, is answered `403`, and retries while holding the finalizer,
+so the CR never goes away and the domain stays at Keystone. Measured against a live Keystone: 11
+attempts in 182 s, body `Cannot delete a domain that is enabled, please disable it first.` A domain
+is enabled unless stated otherwise, so this affects any domain this chart created — every tenant
+teardown, not an edge case.
+
+The cause is the vendor rule, not a token scope: the quoted body names it. `DomainSpec` has always
+exposed `enabled`, and its own description states the rule, so the constraint was documented in the
+schema and nothing acts on it.
+
+The two-step route through the CR is verified working: patch `spec.domain.enabled: false`, wait for
+it to be applied, then delete — one `DELETE`, `204`, finalizer released, about five seconds. That is
+now documented in the README as the supported route.
+
+A real fix needs teardown to express "disable, then delete" as an ordered pair. A RestDefinition
+cannot declare that today; delegating `delete` to a Snowplow RESTAction via `deleteApiRef` is the
+only existing escape and does not work from a chart-only install (oasgen-provider #262, open).
+
 ## 2026-12-16 — IdentityDomain and IdentityProject adopt an object that already exists
 
 Both kinds had no findby, so the only existence check was `get /{id}` with the id taken from

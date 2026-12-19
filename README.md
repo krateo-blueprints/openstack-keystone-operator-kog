@@ -69,6 +69,42 @@ Everything is `chart/values.yaml`, typed by `chart/values.schema.json`. Most use
 must be disabled before it can be deleted. Full surface:
 [docs/configuration.md](docs/configuration.md).
 
+## Known limitation: deleting an `IdentityDomain` does not disable it first
+
+**Keystone refuses to delete a domain that is still enabled**, and this chart's `delete` issues
+`DELETE /v3/domains/{id}` without disabling it first. Keystone answers `403` and the controller
+retries indefinitely while the finalizer is held, so the CR never goes away and the domain stays at
+Keystone.
+
+Measured against a live Keystone: 11 `DELETE` attempts in 182 s, every one refused, with this body:
+
+```json
+{"error":{"code":403,"message":"Cannot delete a domain that is enabled, please disable it first.","title":"Forbidden"}}
+```
+
+A domain is enabled unless you say otherwise, so this affects **any** domain created from this
+chart — it is not an edge case and it blocks tenant teardown.
+
+### Workaround: disable through the CR, then delete
+
+Verified against a live Keystone: setting the field reaches Keystone, and the delete then succeeds
+with a single request and releases the finalizer in about five seconds.
+
+```bash
+kubectl patch identitydomain <name> --type merge -p '{"spec":{"domain":{"enabled":false}}}'
+# wait for the update to be applied -- enabled:false must be readable back from Keystone
+kubectl delete identitydomain <name>
+```
+
+Do not skip the wait: the delete has to find the domain already disabled, so issuing both at once
+can still hit the 403.
+
+`DomainSpec` has carried `enabled` from the start, and its own description states the rule
+(*"Domains must be disabled (enabled:false) before they can be deleted"*) — the constraint was known
+when the schema was written and nothing acts on it. A proper fix needs teardown to express
+"disable, then delete" as an ordered pair, which a RestDefinition cannot declare today; until then
+the two steps above are the supported route.
+
 ## Never clear the create-pending annotation on a POST-created kind
 
 If a resource latches with a `PendingReferent` create-decline (oasgen-provider #1302), removing
@@ -275,7 +311,9 @@ Guided walk-through with a Horizon screenshot: [docs/quickstart.md](docs/quickst
 [`release-chart`](.github/workflows/release-tag.yaml) workflow, which packages and pushes
 the chart to `oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog` — the
 artifact the `CompositionDefinition` points at. Release runbook:
-[docs/release.md](docs/release.md).
+[docs/release.md](docs/release.md). To test a commit before its tag, `prerelease.yaml` (dispatch) publishes
+`X.Y.Z-main.g<sha7>` to GHCR only, with the stamped CompositionDefinition as a run artifact
+([docs/release.md](docs/release.md), "Pre-releases").
 
 ## License
 

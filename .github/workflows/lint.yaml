@@ -88,6 +88,16 @@ jobs:
       - name: Release asset publisher survives the release-notes race (hack/test-publish-release-assets.sh)
         run: bash hack/test-publish-release-assets.sh
 
+      # Gating. prerelease.yaml publishes a commit's chart to GHCR only, so a live test can install it through
+      # its CompositionDefinition before any tag: dispatch only, `contents: read` + `packages: write`, no secret
+      # but GITHUB_TOKEN, no reusable workflow, no index, release or tag. Runs the version-shape table, `derive`
+      # in a throwaway repository, and loosened/mutated copies that must each be caught.
+      - name: A pre-release reaches GHCR only (hack/validate-prerelease-channel.py)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 hack/validate-prerelease-channel.py .
+
       - name: helm template + lint every chart (informational)
         run: |
           set -uo pipefail
