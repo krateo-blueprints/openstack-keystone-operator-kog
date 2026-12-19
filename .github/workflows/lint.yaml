@@ -72,6 +72,18 @@ jobs:
       - name: findby identifiers are keys of the list item (hack/validate-findby-identifiers.py)
         run: python3 hack/validate-findby-identifiers.py
 
+      # Gating on two of three predicates. A resolver whose pointer aliases its own destination has the
+      # resolved value deleted from the request immediately after it is written (stripResolverSources
+      # strips because the entry HAS a resolver, not because it produced anything), and a `when` guard
+      # reading a different path than the resolver can be false while the pointer exists, skipping the
+      # mapping. Both send a request missing the value with nothing erroring anywhere. The third -- a
+      # pointer stripped out of a vendor-echoed container, measured as five writes then
+      # DriftNotConverging -- warns rather than fails, because deciding it needs the vendor's response
+      # schema. Self-test runs first, with historical bad states as positive controls; a sweep that
+      # screens no resolver reports VOID, not PASS.
+      - name: Resolver shapes that fail silently (hack/check-resolver-shape.py)
+        run: python3 hack/check-resolver-shape.py
+
       # Gating. release-tag attaches the stamped CompositionDefinition to a release that release-notes
       # may create concurrently; the publisher must treat "already exists" as success and still fail on
       # anything else. Runs against a stand-in gh, no network.
