@@ -12,6 +12,37 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-19 — the unknown-outcome delete hang is a deliberate hold, not a defect, and it is measured
+
+The 2026-12-16 entry below named two candidate Observe branches for the wedged delete, (A) and (B),
+and preferred (B). **Neither is what happens.** Measured on this branch with oasgen-provider 1.16.0
+(child-sso-federation run 50516129448): the findby answered `200` with no match, the reason moved
+from `CreateOutcomeUnknown` before the delete to `DeletionWaitsOnCreateOutcome` after it, and the
+controller runtime holds the finalizer deliberately and without a time limit while a create's outcome
+is unanswered. It is not unstructured-runtime #190 (a separate defect, being fixed there), and a resync
+does not release it. Removing `krateo.io/external-create-pending` released it at once with 0 `POST`,
+0 `DELETE` and 0 domains before and after. That is now documented in the README as the recovery.
+
+**The no-match is not declared authoritative.** `absenceIsAuthoritative` would let the delete finish on
+its own, and this chart cannot make that assertion: oasgen refuses it for a findby that matches on any
+identifier, Keystone domain and project names are renamable, and the name filter's case handling is
+unmeasured. The hold is the safe reading.
+
+**The healthy delete is unchanged by this branch**, measured on both builds against 1.16.0: 11
+`DELETE`s in 182 s on 0.4.3 and 11 in 183 s here, all `403` because the domain is enabled. The
+two-step route (disable, then delete) measured here: one `DELETE`, `204`, CR gone in 6 s.
+
+**Correction to the 2026-12-16 entry below and the README:** "a RestDefinition cannot declare
+[disable, then delete] today" is wrong. `deleteApiRef` declares it. The real constraint, which that
+entry's last sentence did record, is that delegation works only on an oasgen-provider install
+configured with `rdc.env.URL_SNOWPLOW`, `rdc.env.URL_AUTHN` and an `authn`-audience token. The
+default ships none of them (oasgen-provider #262, installer #578). A delegated delete is therefore
+opt-in future work, behind a values flag, with today's delete as the default.
+
+Still open: whether published 0.4.3's 0–5 s unknown-outcome delete leaves behind a domain whose create
+committed although its answer was lost. The arm that answers it forwards the create and then returns
+an error; it is queued.
+
 ## 2026-12-16 — deleting an IdentityDomain never disables it first
 
 Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE

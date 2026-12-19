@@ -101,9 +101,17 @@ can still hit the 403.
 
 `DomainSpec` has carried `enabled` from the start, and its own description states the rule
 (*"Domains must be disabled (enabled:false) before they can be deleted"*) — the constraint was known
-when the schema was written and nothing acts on it. A proper fix needs teardown to express
-"disable, then delete" as an ordered pair, which a RestDefinition cannot declare today; until then
-the two steps above are the supported route.
+when the schema was written and nothing acts on it.
+
+**A one-step fix can be declared, and it is not implemented here.** oasgen-provider's `deleteApiRef`
+(present at 1.11.0, 1.15.0 and 1.16.0) hands the delete to a Snowplow RESTAction, which can disable
+the domain and then delete it while the finalizer is held. An earlier revision of this section said
+a RestDefinition "cannot declare" that; it can. What it cannot do is work on a default install:
+delegation needs the **oasgen-provider** install (not this chart) configured with
+`rdc.env.URL_SNOWPLOW`, `rdc.env.URL_AUTHN` and a projected `serviceAccountToken` with audience
+`authn`. That chart ships `rdc.env: {}`, and on such an install a delegated delete wedges with *"no
+snowplow client is configured"* (oasgen-provider #262 and installer #578, both open). So until a
+delegated delete ships as an opt-in, the two steps above are the supported route.
 
 ## Clearing the create-pending annotation on a POST-created kind
 
@@ -221,6 +229,28 @@ and the second row does not apply.
 The quickest discriminator is the request log: **a refused DELETE means the first row, no DELETE at
 all means the second.**
 
+**Both rows are now measured on this branch with oasgen-provider 1.16.0.** The first is below. The
+second (child-sso-federation run 50516129448): a create answered `503` by a fault proxy that never
+forwarded it, so Keystone held no such domain. Before the delete the reason was
+`CreateOutcomeUnknown`; after it, `DeletionWaitsOnCreateOutcome`. Events, in order:
+`AbsenceInferredFromUnmatchedListing` (the findby answered `200` with no match),
+`CannotCreateExternalResource` (`503`), `CannotInitializeManagedResource`,
+`DeletionWaitsOnCreateOutcome`. The hold is deliberate in the controller runtime and has **no time
+limit**, so it does not clear on a resync. Removing only `krateo.io/external-create-pending`
+released it at once: CR gone, 0 `POST`, 0 `DELETE`, 0 domains before and after.
+
+**Why a no-match is not taken as proof of absence here, and will not be.** oasgen can be told a
+findby's empty answer is authoritative (`absenceIsAuthoritative`), which would let this delete finish
+on its own. This chart cannot honestly say so, for three independent reasons: oasgen refuses the
+declaration for these findbys, which match on any identifier rather than all of them (and must,
+since `domain.id` cannot be matched before the create); Keystone lets a domain or project be renamed,
+so a name match is not stable; and whether Keystone's name filter is case-insensitive is unmeasured.
+The manual step is the price of not releasing a finalizer over a domain that may exist.
+
+This path is **new with this branch**. Published 0.4.3 has no findby, and the same unknown-outcome
+delete completes there in 0–5 s without sending a `DELETE`. Whether that leaves behind a domain whose
+create committed although its answer was lost is not yet measured.
+
 ### Deleting an `IdentityDomain` does not disable it first (pre-existing, not #1296)
 
 Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE /v3/domains/{id}`
@@ -233,12 +263,17 @@ enabled unless you say otherwise, so this affects **any** domain this chart crea
 disabled (enabled:false) before they can be deleted"* — so the constraint was known when the schema
 was written and nothing acts on it.
 
-**Workaround:** set `spec.domain.enabled: false`, wait for the update to be applied, and only then
-delete the CR. The `update` verb carries the field, so this route should work; it is the manual form
-of what the chart ought to do itself.
+Re-measured on oasgen-provider **1.16.0** with the same result on both builds: 11 DELETEs in 182 s
+on published 0.4.3 and 11 in 183 s on this branch, every one `403` (child-sso-federation runs
+50516907592 and 50516115981). This branch does not change the healthy delete path.
 
-This is **not** caused by oasgen-provider #1296 and is not fixed by it. A proper fix needs a way to
-express "disable, then delete" as part of teardown, which a RestDefinition cannot declare today.
+**Workaround:** set `spec.domain.enabled: false`, wait for the update to be applied, and only then
+delete the CR. Measured on this branch and 1.16.0 (run 50516920478): the update reached Keystone,
+then one `DELETE` answered `204`, the CR was gone in 6 s and no domain remained.
+
+This is **not** caused by oasgen-provider #1296 and is not fixed by it. Doing it in one step is
+declarable through `deleteApiRef`, but only on an oasgen-provider install configured for delegation —
+see the first section of this README.
 
 ### `IdentityGroupRoleAssignment` cannot be observed (ships enabled)
 
