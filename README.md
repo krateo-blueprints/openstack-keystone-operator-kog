@@ -91,6 +91,17 @@ unrecoverable live credential, on the reasoning that Keystone returns an applica
 secret only at creation. **That was wrong** — the second create is refused before any credential
 exists.
 
+**The scope that was measured, which the sentence above does not carry on its own.** The
+application-credential arm was run **per-user, as the admin user**: it establishes that Keystone
+refuses a duplicate *within one user's credential namespace*. That is the operative scope for the
+hazard in this section — a re-dispatched create comes from the same Custom Resource, so it carries
+the same `spec.user_id` and lands in the same namespace — but it is narrower than "Keystone refuses
+this duplicate" read generally. Two different users creating the same-named credential was not
+tested and would most plausibly be allowed, since the endpoint is per-user by construction
+(`/users/{user_id}/application_credentials`); neither was the non-admin path. The other five arms
+had their own scopes: domain by an all-domains name filter, group, project and user by name with no
+`domain_id`, and role by matching an unfiltered list client-side.
+
 **What is still true, and why this section remains.** The refusal is **Keystone's** uniqueness rule,
 not a guarantee from this chart: it was measured on one version, the chart pins no Keystone version,
 and a vendor that assigns ids server-side without a uniqueness constraint would duplicate instead. The
