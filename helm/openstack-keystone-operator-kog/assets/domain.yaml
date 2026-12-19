@@ -53,10 +53,44 @@ components:
       properties:
         domain:
           $ref: '#/components/schemas/DomainSummary'
+    # The findby's list item. DomainSummary DECLARES its properties on purpose:
+    # hack/validate-findby-identifiers.py refuses an item that is `additionalProperties: true`
+    # or carries none, because rest-dynamic-controller compares identifiers with a map-only
+    # lookup and a missing key counts as "not a match" rather than an error. That is how
+    # IdentityRoleAssignment shipped broken (fixed in 0.4.2).
+    DomainList:
+      type: object
+      properties:
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/DomainSummary'
 security:
   - bearer: []
 paths:
   /domains:
+    get:
+      operationId: listDomains
+      summary: List domains, filtered by name (the findby collection)
+      description: |
+        Domain names are globally unique in Keystone, so `name` alone identifies a domain
+        and the findby needs no second filter. Contrast /projects, where a name is unique
+        only within a domain.
+      tags: [domains]
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Domains matching the filter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainList'
     post:
       operationId: createDomain
       summary: Create a domain
