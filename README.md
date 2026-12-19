@@ -120,6 +120,22 @@ If a resource latches with a `PendingReferent` create-decline (oasgen-provider #
 the #1298 build:** the latch released in 21 s and 20 s, the controller logged `Recovered from
 incomplete external create`, and it did not re-latch over the following 100 s.
 
+**Where it is met in practice: a kind applied together with the domain it looks up.** When a
+domain and a kind that resolves `domainId` (for example an `IdentityProvider`) are applied at the
+same time, the second kind's first create can run its lookup before the domain exists. The lookup
+finds nothing, the create is declined, and the resource then reports itself up to date for ever
+without trying again. Measured in acmp's child-sso-federation case f with oasgen-provider 1.16.0:
+4 of 9 runs latched, and every failure was this. It was also measured on 1.11.0, so this is a race,
+not a regression. Removing only `krateo.io/external-create-not-requested` made the `IdentityProvider`
+Ready in 25 s and the whole set Ready in about two minutes (runs 50523165666 and 50523169358).
+
+The fix is oasgen-provider #1307, which retries a declined create. It is on that project's `main`
+and in no release yet. In all five latched instances captured, the annotations satisfied its
+predicate (not-requested equal to or later than pending, no succeeded or failed), so it is expected
+to clear this. That is inferred from timestamps and still needs a run on a release that carries it.
+Ordering the kinds so that the domain is applied first would only hide the race, so this chart does
+not do it.
+
 **What the release does to the vendor is not fully settled, and this section does not pretend
 otherwise.** The runtime may re-dispatch the create after recovery (unstructured-runtime #191). How
 many writes that produces is **disputed**: core-provider's reading of the runtime is that `Create`
@@ -248,8 +264,10 @@ so a name match is not stable; and whether Keystone's name filter is case-insens
 The manual step is the price of not releasing a finalizer over a domain that may exist.
 
 This path is **new with this branch**. Published 0.4.3 has no findby, and the same unknown-outcome
-delete completes there in 0–5 s without sending a `DELETE`. Whether that leaves behind a domain whose
-create committed although its answer was lost is not yet measured.
+delete completes there in 0–5 s without sending a `DELETE`, and that speed has a cost: when the create
+did reach Keystone and only its answer was lost, 0.4.3 releases the CR with no `DELETE`, leaves the
+domain in Keystone, and a re-apply then fails with `409` (child-sso-federation run 50517722692). This
+branch adopts that domain instead, so the hold is the safe side of the trade.
 
 ### Deleting an `IdentityDomain` does not disable it first (pre-existing, not #1296)
 

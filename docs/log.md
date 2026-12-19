@@ -39,9 +39,17 @@ configured with `rdc.env.URL_SNOWPLOW`, `rdc.env.URL_AUTHN` and an `authn`-audie
 default ships none of them (oasgen-provider #262, installer #578). A delegated delete is therefore
 opt-in future work, behind a values flag, with today's delete as the default.
 
-Still open: whether published 0.4.3's 0–5 s unknown-outcome delete leaves behind a domain whose create
-committed although its answer was lost. The arm that answers it forwards the create and then returns
-an error; it is queued.
+**Measured later the same day: 0.4.3's fast delete orphans.** With a create that reached Keystone
+but whose answer was lost, published 0.4.3 reported the outcome as unanswerable, released the CR in
+1 s without sending a `DELETE`, left the domain in Keystone, and a re-apply then failed with `409`
+(child-sso-federation run 50517722692). This branch adopts that domain through the findby instead.
+So the hold above is the safe side of the trade, not a regression.
+
+**Case f, the remaining failure, is not this branch's.** An `IdentityProvider` applied with its
+domain can decline its first create before the domain exists and then stay latched (oasgen-provider
+#1302). Measured on 1.16.0 at 4 of 9 runs and on 1.11.0 too; on 0.4.3 the case cannot pass at all.
+Removing `krateo.io/external-create-not-requested` recovers it in about 25 s. The fix is oasgen-provider
+#1307, unreleased; see the README section on clearing the create-pending annotation.
 
 ## 2026-12-16 — deleting an IdentityDomain never disables it first
 
