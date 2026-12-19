@@ -105,27 +105,40 @@ when the schema was written and nothing acts on it. A proper fix needs teardown 
 "disable, then delete" as an ordered pair, which a RestDefinition cannot declare today; until then
 the two steps above are the supported route.
 
-## Never clear the create-pending annotation on a POST-created kind
+## Clearing the create-pending annotation on a POST-created kind
 
 If a resource latches with a `PendingReferent` create-decline (oasgen-provider #1302), removing
-`krateo.io/external-create-not-requested` releases it. **Do not do this on a kind this chart creates
-with `POST`.** After recovery the runtime calls `Create` **twice, deterministically**
-(unstructured-runtime #191) -- so on a kind whose id is assigned by the server, the release produces
-a **duplicate object**, not a recovered one. This is a known effect, not a risk.
+`krateo.io/external-create-not-requested` releases it. **Measured, on both the published build and
+the #1298 build:** the latch released in 21 s and 20 s, the controller logged `Recovered from
+incomplete external create`, and it did not re-latch over the following 100 s.
 
-| created with `PUT` (id is in the path -- a second create overwrites, so release is safe) | created with `POST` (id assigned by Keystone -- **release duplicates**) |
+**What the release does to the vendor is not fully settled, and this section does not pretend
+otherwise.** The runtime may re-dispatch the create after recovery (unstructured-runtime #191). How
+many writes that produces is **disputed**: core-provider's reading of the runtime is that `Create`
+is called twice deterministically, while a measured POST-kind release issued **exactly one `POST`,
+answered `201`**. Those cannot both be unconditional. The likely discriminator is the kind's verb
+shape, which neither statement names, and no one has run the arm that would settle it. An earlier
+revision of this section asserted the "twice, deterministically" reading as established fact; it is
+a reading, and it is recorded here as one.
+
+Where a second create *is* dispatched, what it does depends on how the id is assigned:
+
+| created with `PUT` (id is in the path, so a second create overwrites — release is safe) | created with `POST` (id assigned by Keystone, so a second create would be a new object — unless the vendor refuses it) |
 |---|---|
 | `IdentityProvider`, `FederationProtocol`, `Mapping`, `RoleAssignment`, `GroupRoleAssignment` | `IdentityApplicationCredential`, `IdentityDomain`, `IdentityGroup`, `IdentityProject`, `IdentityRole`, `IdentityUser` |
 
-**MEASURED: Keystone refuses every one of these duplicates.** Against real Keystone 29.1.0, a
-duplicate create by name was answered `409` on all six POST endpoints — application credential,
-domain, group, project, role and user — leaving exactly one object each, with a never-created name as
-the zero control. So the duplicate does **not** materialise on that Keystone.
+**Keystone refuses it.** Against real Keystone 29.1.0, a duplicate create by name was answered `409`
+on all six POST endpoints — application credential, domain, group, project, role and user — leaving
+exactly one object each, with a never-created name as the zero control. So on that Keystone the
+duplicate does not materialise, and the PUT/POST split above does not translate into a PUT/POST
+split in outcomes.
 
-An earlier revision of this section claimed a duplicate `IdentityApplicationCredential` would leave an
-unrecoverable live credential, on the reasoning that Keystone returns an application credential's
+An earlier revision of this section claimed a duplicate `IdentityApplicationCredential` would leave
+an unrecoverable live credential, on the reasoning that Keystone returns an application credential's
 secret only at creation. **That was wrong** — the second create is refused before any credential
-exists.
+exists. The reasoning about the secret is correct and is why the credential is worth supplying
+yourself (see the application credential section above); it was the premise that a duplicate would
+be *created* that failed.
 
 **The scope that was measured, which the sentence above does not carry on its own.** The
 application-credential arm was run **per-user, as the admin user**: it establishes that Keystone
@@ -146,7 +159,12 @@ dependency rather than as protection, and do not clear the annotation on a POST-
 casually — verify the object count afterwards.
 
 
-Until #1302 and #191 are fixed, a latched POST-created resource has **no supported in-place remedy**.
+**Status of the underlying defects.** #1302 has a fix (`f441413`, oasgen-provider #1307) which is on
+that project's `main` but **not in the 1.16.0 tag** — reported by the oasgen-provider session with a
+control distinguishing the change from a symbol rename, not verified here. #191 is open. So the
+annotation removal is **not a supported remedy** — nobody has blessed it and the write count is
+unsettled — even though it is measured to release the latch. Clear it deliberately rather than
+casually, and verify the object count afterwards rather than assuming either outcome.
 
 ## `auth-bridge` reporting Ready does not mean Keystone is usable
 
