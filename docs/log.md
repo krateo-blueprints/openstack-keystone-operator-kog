@@ -49,7 +49,8 @@ So the hold above is the safe side of the trade, not a regression.
 domain can decline its first create before the domain exists and then stay latched (oasgen-provider
 #1302). Measured on 1.16.0 at 4 of 9 runs and on 1.11.0 too; on 0.4.3 the case cannot pass at all.
 Removing `krateo.io/external-create-not-requested` recovers it in about 25 s. The fix is oasgen-provider
-#1307, unreleased; see the README section on clearing the create-pending annotation.
+#1307, released in **1.17.0**, where acmp's case f then passed 5 of 5; see the README section on
+clearing the create-pending annotation.
 
 ## 2026-12-16 — deleting an IdentityDomain never disables it first
 

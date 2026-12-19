@@ -129,10 +129,10 @@ without trying again. Measured in acmp's child-sso-federation case f with oasgen
 not a regression. Removing only `krateo.io/external-create-not-requested` made the `IdentityProvider`
 Ready in 25 s and the whole set Ready in about two minutes (runs 50523165666 and 50523169358).
 
-The fix is oasgen-provider #1307, which retries a declined create. It is on that project's `main`
-and in no release yet. In all five latched instances captured, the annotations satisfied its
-predicate (not-requested equal to or later than pending, no succeeded or failed), so it is expected
-to clear this. That is inferred from timestamps and still needs a run on a release that carries it.
+**Fixed in oasgen-provider 1.17.0** (#1307, which retries a declined create). In all five latched
+instances on 1.16.0 the annotations satisfied its predicate (not-requested equal to or later than
+pending, no succeeded or failed), and on 1.17.0 the same case passed 5 of 5. On 1.16.0 and earlier,
+the annotation removal above is the recovery.
 Ordering the kinds so that the domain is applied first would only hide the race, so this chart does
 not do it.
 
@@ -183,12 +183,13 @@ dependency rather than as protection, and do not clear the annotation on a POST-
 casually — verify the object count afterwards.
 
 
-**Status of the underlying defects.** #1302 has a fix (`f441413`, oasgen-provider #1307) which is on
-that project's `main` but **not in the 1.16.0 tag** — reported by the oasgen-provider session with a
-control distinguishing the change from a symbol rename, not verified here. #191 is open. So the
-annotation removal is **not a supported remedy** — nobody has blessed it and the write count is
-unsettled — even though it is measured to release the latch. Clear it deliberately rather than
-casually, and verify the object count afterwards rather than assuming either outcome.
+**Status of the underlying defects.** #1302 is fixed in **oasgen-provider 1.17.0** (`f441413`,
+#1307): the tag contains that commit and 1.16.0 does not, and acmp's case f passed 5 of 5 on 1.17.0
+where 1.16.0 latched 4 of 9. unstructured-runtime #191, the possible second create after a release,
+is closed; its fix is in unstructured-runtime v1.51.1, which oasgen-provider 1.16.0 and 1.17.0 pin.
+So on 1.17.0 a latched resource should not need this step at all. On an older provider, the
+annotation removal is still **not a supported remedy**, even though it is measured to release the
+latch: clear it deliberately rather than casually, and verify the object count afterwards.
 
 ## `auth-bridge` reporting Ready does not mean Keystone is usable
 
