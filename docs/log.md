@@ -12,6 +12,15 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-22 — `authBridge.osInterface` is required, with no default
+
+The default was `internal`, which works only where the OpenStack internal endpoints are reachable. Anywhere else the proxy
+found no endpoint, and only at request time. The chart now refuses to render without the value, naming the key, unless the
+proxy is off. openstack-neutron-operator-kog 0.4.1 made the same change.
+
+**Upgrading:** a Helm install that never set it adds `--set authBridge.osInterface=internal` to keep its behaviour. A
+Composition created with an earlier version already carries `internal`, because the API server wrote the old default into it.
+
 ## 2026-12-19 — the unknown-outcome delete hang is a deliberate hold, not a defect, and it is measured
 
 The 2026-12-16 entry below named two candidate Observe branches for the wedged delete, (A) and (B),

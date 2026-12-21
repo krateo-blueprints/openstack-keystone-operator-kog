@@ -138,7 +138,8 @@ def render(chart):
             text = f.read().replace("CHART_VERSION", "0.0.0-ci")
         with open(cy, "w") as f:
             f.write(text)
-        proc = subprocess.run(["helm", "template", "release", dst, "--namespace", "krateo-system"],
+        proc = subprocess.run(["helm", "template", "release", dst, "--namespace", "krateo-system",
+                               "--set", "authBridge.osInterface=public"],
                               capture_output=True, text=True)
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr)
