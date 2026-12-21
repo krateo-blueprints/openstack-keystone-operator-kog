@@ -60,6 +60,25 @@ jobs:
           python3 -m pip install --quiet openstacksdk
           python3 hack/test-auth-bridge.py
 
+      # Gating. authBridge.osInterface takes only the three Keystone catalog interfaces. Any other value would
+      # render and then fail at request time, when the proxy finds no endpoint, so the schema must refuse it.
+      - name: authBridge.osInterface is public, internal or admin
+        run: |
+          set -euo pipefail
+          chart=helm/openstack-keystone-operator-kog
+          show() { helm template release "$chart" --show-only templates/auth-bridge-deployment.yaml "$@" \
+            | grep -A1 'name: OS_INTERFACE' | grep -o '"[a-z]*"'; }
+          [ "$(show)" = '"internal"' ] || { echo "::error::the default is no longer internal"; exit 1; }
+          for v in public internal admin; do
+            [ "$(show --set authBridge.osInterface=$v)" = "\"$v\"" ] || { echo "::error::$v is not rendered as given"; exit 1; }
+          done
+          for v in bogus Internal internalURL; do
+            if out=$(helm template release "$chart" --set "authBridge.osInterface=$v" 2>&1); then
+              echo "::error::the schema accepted osInterface=$v"; exit 1; fi
+            grep -q osInterface <<<"$out" || { echo "$out"; echo "::error::$v was refused for another reason"; exit 1; }
+          done
+          echo "public, internal and admin render as given; other values are refused"
+
       # Gating. No document may pass an OpenStack-Helm published password as a credential: from
       # krateo-openstack-blueprint 0.3.68 it is generated per install, so such an instruction fails.
       - name: Docs pass no published credentials (hack/validate-docs-no-published-credentials.py)

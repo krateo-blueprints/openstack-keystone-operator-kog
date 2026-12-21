@@ -237,7 +237,12 @@
         "osInterface": {
           "type": "string",
           "title": "OS interface",
-          "description": "Catalog interface to discover (public/internal/admin).",
+          "description": "Catalog interface to discover: public, internal or admin. internal only where the OpenStack internal endpoints are reachable.",
+          "enum": [
+            "public",
+            "internal",
+            "admin"
+          ],
           "default": "internal"
         },
         "upstreamEndpoint": {
