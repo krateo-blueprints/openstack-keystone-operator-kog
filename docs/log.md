@@ -52,6 +52,40 @@ Removing `krateo.io/external-create-not-requested` recovers it in about 25 s. Th
 #1307, released in **1.17.0**, where acmp's case f then passed 5 of 5; see the README section on
 clearing the create-pending annotation.
 
+## 2026-12-19 — an application credential secret can now be supplied, instead of being lost
+
+Keystone returns a generated application credential secret **only in the create response**. This
+chart persists no vendor response body, and `GET` does not return it again, so a credential created
+without a caller-supplied secret was live and unusable: nothing anywhere held the value. The id and
+project id were in `additionalStatusFields`; the secret was in neither status nor any Secret.
+
+`spec.application_credential.secret_ref` now sources that field from a Kubernetes Secret in the
+resource's own namespace, through oasgen-provider's `secretRef` resolver (available since 0.58.0,
+verified against the published `types.go` at that tag with 0.12.0 as a negative control, so the
+chart's existing `>= 0.58.0` floor already covers it). The pointer is stripped from the request
+body before it is sent, so Keystone never receives it.
+
+The plaintext `spec.application_credential.secret` is unchanged and still works — measured, not
+assumed: a nested `inBody` field is not suppressed from the generated spec whether the resolver is
+conditional or not. The generator's own comment describes suppression for resolver-supplied
+*parameters*; running the body case through `BuildSpecSchema` with an unconditional arm as the
+discriminator showed no suppression in any arm. So this is additive for every existing resource.
+
+What it does not do: it cannot capture a secret Keystone already generated. `secretRef` is
+request-direction — it supplies a value, it cannot store one. Application credentials are immutable
+here (no `update` verb), so a credential created without `secret_ref` has to be deleted and
+recreated.
+
+`hack/check-resolver-shape.py` screens every RestDefinition resolver in the chart for the three
+shapes that fail silently: a pointer aliased onto its own destination (stripped immediately after
+being written), a `when` guard reading a different path than the resolver (false while the pointer
+exists, skipping the mapping with no error), and a pointer stripped out of a container the vendor
+echoes back (non-converging drift). The first two fail the build; the third warns, because deciding
+it needs the vendor's response schema, which the screen does not resolve. Its self-test runs before
+the sweep and uses historical bad states as positive controls, and a sweep that screens no resolver
+reports VOID rather than PASS.
+
+
 ## 2026-12-16 — deleting an IdentityDomain never disables it first
 
 Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE
