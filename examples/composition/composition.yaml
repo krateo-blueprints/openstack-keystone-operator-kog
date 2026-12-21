@@ -23,6 +23,8 @@ spec:
   authBridge:
     enabled: true
     cloudsSecret: keystone-clouds
+    # Required, no default: internal because this example runs inside the OpenStack deployment.
+    osInterface: internal
     # The key user input: the in-cluster Keystone identity endpoint.
     upstreamEndpoint: http://keystone-api.openstack.svc.cluster.local:5000/v3
   restdefinitions:

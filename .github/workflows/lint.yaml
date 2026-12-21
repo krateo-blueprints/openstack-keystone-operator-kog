@@ -60,15 +60,17 @@ jobs:
           python3 -m pip install --quiet openstacksdk
           python3 hack/test-auth-bridge.py
 
-      # Gating. authBridge.osInterface takes only the three Keystone catalog interfaces. Any other value would
-      # render and then fail at request time, when the proxy finds no endpoint, so the schema must refuse it.
-      - name: authBridge.osInterface is public, internal or admin
+      # Gating. authBridge.osInterface is required, with no default, and takes only the three Keystone catalog interfaces.
+      # A missing or wrong value would fail only at request time, when the proxy finds no endpoint.
+      - name: authBridge.osInterface is required, and public, internal or admin
         run: |
           set -euo pipefail
           chart=helm/openstack-keystone-operator-kog
           show() { helm template release "$chart" --show-only templates/auth-bridge-deployment.yaml "$@" \
             | grep -A1 'name: OS_INTERFACE' | grep -o '"[a-z]*"'; }
-          [ "$(show)" = '"internal"' ] || { echo "::error::the default is no longer internal"; exit 1; }
+          if out=$(helm template release "$chart" 2>&1); then echo "::error::rendered without authBridge.osInterface"; exit 1; fi
+          grep -q 'authBridge.osInterface is required' <<<"$out" || { echo "$out"; echo "::error::the refusal does not name the key"; exit 1; }
+          helm template release "$chart" --set authBridge.enabled=false >/dev/null || { echo "::error::required even with the proxy off"; exit 1; }
           for v in public internal admin; do
             [ "$(show --set authBridge.osInterface=$v)" = "\"$v\"" ] || { echo "::error::$v is not rendered as given"; exit 1; }
           done
@@ -77,7 +79,7 @@ jobs:
               echo "::error::the schema accepted osInterface=$v"; exit 1; fi
             grep -q osInterface <<<"$out" || { echo "$out"; echo "::error::$v was refused for another reason"; exit 1; }
           done
-          echo "public, internal and admin render as given; other values are refused"
+          echo "unset is refused by name, unless the proxy is off; public, internal and admin render as given; other values are refused"
 
       # Gating. No document may pass an OpenStack-Helm published password as a credential: from
       # krateo-openstack-blueprint 0.3.68 it is generated per install, so such an instruction fails.
@@ -139,7 +141,7 @@ jobs:
             dir=$(dirname "$cf")
             echo "::group::${dir}"
             helm dependency update "$dir" 2>/dev/null || true
-            helm template release "$dir" >/dev/null \
+            helm template release "$dir" --set authBridge.osInterface=public >/dev/null \
               || echo "::warning::helm template failed for ${dir} (may require values or private deps)"
             helm lint "$dir" || true
             echo "::endgroup::"

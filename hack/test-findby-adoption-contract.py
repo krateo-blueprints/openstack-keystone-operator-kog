@@ -56,7 +56,7 @@ def render(chart_dir):
         p = os.path.join(dst, "Chart.yaml")
         s = open(p).read()
         open(p, "w").write(re.sub(r"^version:\s*CHART_VERSION\s*$", "version: 0.0.0-test", s, flags=re.M))
-        r = subprocess.run(["helm", "template", "release", dst], capture_output=True, text=True)
+        r = subprocess.run(["helm", "template", "release", dst, "--set", "authBridge.osInterface=public"], capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit("VOID: helm template failed, so nothing was checked:\n" + r.stderr[:2000])
         return [d for d in yaml.safe_load_all(r.stdout) if d]

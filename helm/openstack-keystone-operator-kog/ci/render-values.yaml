@@ -1,0 +1,5 @@
+# Values this chart needs to render at all: authBridge.osInterface is required and has no default.
+# Helm's chart-testing convention (ci/*-values.yaml); the shared release check renders the chart with it before publishing
+# and would refuse the release without it. Not a recommended setting for any install.
+authBridge:
+  osInterface: public

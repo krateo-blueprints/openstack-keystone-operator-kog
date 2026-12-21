@@ -43,6 +43,7 @@ Then either as a Helm chart:
 
 ```bash
 helm upgrade --install keystone-kog ./chart -n krateo-system \
+  --set authBridge.osInterface=internal \
   --set authBridge.upstreamEndpoint=http://keystone-api.openstack.svc.cluster.local:5000/v3
 ```
 
