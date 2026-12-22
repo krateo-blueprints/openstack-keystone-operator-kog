@@ -183,6 +183,106 @@
               "default": "IdentityApplicationCredential"
             }
           }
+        },
+        "group_role_assignment": {
+          "type": "object",
+          "title": "IdentityGroupRoleAssignment",
+          "description": "A role granted to a group on a project (Keystone /v3/projects/{id}/groups/{id}/roles/{id}).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Emit the IdentityGroupRoleAssignment RestDefinition.",
+              "default": true
+            },
+            "resourceGroup": {
+              "type": "string",
+              "title": "Resource group",
+              "description": "API group for the generated CRD.",
+              "default": "identity.openstack.krateo.io"
+            },
+            "resourceKind": {
+              "type": "string",
+              "title": "Resource kind",
+              "description": "Kind for the generated CRD.",
+              "default": "IdentityGroupRoleAssignment"
+            }
+          }
+        },
+        "identity_provider": {
+          "type": "object",
+          "title": "IdentityFederationProvider",
+          "description": "Keystone /v3/OS-FEDERATION/identity_providers (create/get/update/delete).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Emit the IdentityFederationProvider RestDefinition.",
+              "default": true
+            },
+            "resourceGroup": {
+              "type": "string",
+              "title": "Resource group",
+              "description": "API group for the generated CRD.",
+              "default": "identity.openstack.krateo.io"
+            },
+            "resourceKind": {
+              "type": "string",
+              "title": "Resource kind",
+              "description": "Kind for the generated CRD.",
+              "default": "IdentityFederationProvider"
+            }
+          }
+        },
+        "mapping": {
+          "type": "object",
+          "title": "IdentityMapping",
+          "description": "Keystone /v3/OS-FEDERATION/mappings (create/get/update/delete): how a token's claims become a user, projects and roles.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Emit the IdentityMapping RestDefinition.",
+              "default": true
+            },
+            "resourceGroup": {
+              "type": "string",
+              "title": "Resource group",
+              "description": "API group for the generated CRD.",
+              "default": "identity.openstack.krateo.io"
+            },
+            "resourceKind": {
+              "type": "string",
+              "title": "Resource kind",
+              "description": "Kind for the generated CRD.",
+              "default": "IdentityMapping"
+            }
+          }
+        },
+        "federation_protocol": {
+          "type": "object",
+          "title": "IdentityFederationProtocol",
+          "description": "Keystone /v3/OS-FEDERATION/identity_providers/{id}/protocols (create/get/update/delete): ties a provider to a mapping.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Emit the IdentityFederationProtocol RestDefinition.",
+              "default": true
+            },
+            "resourceGroup": {
+              "type": "string",
+              "title": "Resource group",
+              "description": "API group for the generated CRD.",
+              "default": "identity.openstack.krateo.io"
+            },
+            "resourceKind": {
+              "type": "string",
+              "title": "Resource kind",
+              "description": "Kind for the generated CRD.",
+              "default": "IdentityFederationProtocol"
+            }
+          }
         }
       }
     },
