@@ -12,6 +12,13 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-23 — the schema declares all 11 kinds
+
+`restdefinitions.group_role_assignment`, `identity_provider`, `mapping` and `federation_protocol` were in `values.yaml` but not
+in `values.schema.json`. core-provider builds the Composition's CRD from the schema, so a server-side apply that named one of
+them was refused ("field not declared in schema"), and any other apply dropped it. All four are on by default, so a Composition
+that did not name them worked. `hack/check-schema-declares-values.py` now refuses such a gap.
+
 ## 2026-12-22 — `authBridge.osInterface` is required, with no default
 
 The default was `internal`, which works only where the OpenStack internal endpoints are reachable. Anywhere else the proxy

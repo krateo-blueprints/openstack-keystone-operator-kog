@@ -50,6 +50,11 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 hack/check-schema-required.py
 
+      # Gating. The same CRD knows only what the schema declares: a server-side apply that names any other key is refused.
+      # 0.5.0 declared 7 of its 11 kinds, so a Composition could not switch the single sign-on kinds on or off.
+      - name: Gate values.schema.json (every key of values.yaml is declared)
+        run: python3 hack/check-schema-declares-values.py
+
       # Gating. The auth-bridge must pick up a rotated Keystone password without a restart, must not
       # retry rejected credentials on every request (5 failures lock a Keystone account), and its
       # readiness must not depend on Keystone accepting the credentials. Runs the real script in front
