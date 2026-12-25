@@ -34,7 +34,6 @@ components:
             Name of the owning domain, resolved to its id at create (0.4.0), so a domain managed elsewhere
             (e.g. an IdentityDomain) never needs its server-generated id copied by hand. An explicit
             domain_id wins. Only applies at create.
-          description: Owning domain ID (default 'default').
         description:
           type: string
         enabled:
@@ -99,10 +98,48 @@ components:
       properties:
         project:
           $ref: '#/components/schemas/ProjectSummary'
+    # The findby's list item. ProjectSummary DECLARES its properties on purpose:
+    # hack/validate-findby-identifiers.py refuses an item that is `additionalProperties: true`
+    # or carries none. It must also carry domain_id, so a matched project can be told apart
+    # from a same-named project in another domain.
+    ProjectList:
+      type: object
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectSummary'
 security:
   - bearer: []
 paths:
   /projects:
+    get:
+      operationId: listProjects
+      summary: List projects, filtered by name and domain (the findby collection)
+      description: |
+        BOTH filters are load-bearing. A project name is unique only WITHIN a domain, so a
+        findby that sent `name` alone would list same-named projects from every domain and
+        adopt whichever came first. `domain_id` scopes the query server-side; the identifier
+        comparison that follows then only has to settle the name.
+      tags: [projects]
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: domain_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Projects matching the filters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
     post:
       operationId: createProject
       summary: Create a project

@@ -36,6 +36,29 @@ spec:
         path: /groups
         itemsPath: groups
         fieldMapping:
+          # ---- REMOVE WITH oasgen-provider #1296 ----------------------------------------
+          # A resolver-backed mapping on a findby verb is INERT. rdc's Observe never runs the
+          # resolve pass: resolveRequestFields is called only from CreateWithResult, Update,
+          # Delete and createDispatch. So the parameter below is silently dropped and the
+          # request is sent ANYWAY -- a scoped search becomes an unscoped one, and the next
+          # step adopts the first item that matches. Measured 2026-12-16 (oasgen-provider
+          # #1296). Response-direction mappings (inResponse) DO work here; only the request
+          # direction is broken. Delete this note once #1296 is released.
+          # HERE THE EFFECT IS LIVE AND SHIPPED: `name` is this findby's only identifier and
+          # GroupSpec has no domain_id property at all (`domain` is required, as a NAME), so
+          # every IdentityGroup install is on the resolver path and a same-named group in
+          # ANOTHER domain can be adopted. MEASURED, released 0.4.3 as well as #42's head (acmp
+          # child-sso-federation runs 49887312977 and 49887306609): the wire carries
+          # `GET /v3/groups?name=<name>` with no domain_id, and a decoy planted in another domain
+          # first is ADOPTED, its id stored. With TWO same-named groups the reconcile instead fails
+          # closed ("matched 2 or more items on the declared identifiers") and the CR wedges -- so
+          # the outcome turns on what exists at FIRST reconcile, not on Keystone's row order.
+          # Exposure depends on TOPOLOGY: one Keystone per tenant needs two same-named groups in two
+          # domains of that same Keystone; one Keystone shared across tenants is the exposed case,
+          # because per-tenant domains normally repeat group names. See the README section
+          # "Known limitation: IdentityGroup adoption is not domain-scoped".
+          # Do not widen this findby's use until #1296 ships.
+          # --------------------------------------------------------------------------------
           - inQuery: name
             inCustomResource: spec.name
           - inQuery: domain_id

@@ -50,6 +50,11 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 hack/check-schema-required.py
 
+      # Gating. The same CRD knows only what the schema declares: a server-side apply that names any other key is refused.
+      # 0.5.0 declared 7 of its 11 kinds, so a Composition could not switch the single sign-on kinds on or off.
+      - name: Gate values.schema.json (every key of values.yaml is declared)
+        run: python3 hack/check-schema-declares-values.py
+
       # Gating. The auth-bridge must pick up a rotated Keystone password without a restart, must not
       # retry rejected credentials on every request (5 failures lock a Keystone account), and its
       # readiness must not depend on Keystone accepting the credentials. Runs the real script in front
@@ -72,6 +77,27 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:8081/healthz && break; sleep 1; done
           OASGEN_RENDER_URL=http://localhost:8081/render python3 hack/test-project-tags.py
 
+      # Gating. authBridge.osInterface is required, with no default, and takes only the three Keystone catalog interfaces.
+      # A missing or wrong value would fail only at request time, when the proxy finds no endpoint.
+      - name: authBridge.osInterface is required, and public, internal or admin
+        run: |
+          set -euo pipefail
+          chart=helm/openstack-keystone-operator-kog
+          show() { helm template release "$chart" --show-only templates/auth-bridge-deployment.yaml "$@" \
+            | grep -A1 'name: OS_INTERFACE' | grep -o '"[a-z]*"'; }
+          if out=$(helm template release "$chart" 2>&1); then echo "::error::rendered without authBridge.osInterface"; exit 1; fi
+          grep -q 'authBridge.osInterface is required' <<<"$out" || { echo "$out"; echo "::error::the refusal does not name the key"; exit 1; }
+          helm template release "$chart" --set authBridge.enabled=false >/dev/null || { echo "::error::required even with the proxy off"; exit 1; }
+          for v in public internal admin; do
+            [ "$(show --set authBridge.osInterface=$v)" = "\"$v\"" ] || { echo "::error::$v is not rendered as given"; exit 1; }
+          done
+          for v in bogus Internal internalURL; do
+            if out=$(helm template release "$chart" --set "authBridge.osInterface=$v" 2>&1); then
+              echo "::error::the schema accepted osInterface=$v"; exit 1; fi
+            grep -q osInterface <<<"$out" || { echo "$out"; echo "::error::$v was refused for another reason"; exit 1; }
+          done
+          echo "unset is refused by name, unless the proxy is off; public, internal and admin render as given; other values are refused"
+
       # Gating. No document may pass an OpenStack-Helm published password as a credential: from
       # krateo-openstack-blueprint 0.3.68 it is generated per install, so such an instruction fails.
       - name: Docs pass no published credentials (hack/validate-docs-no-published-credentials.py)
@@ -83,6 +109,28 @@ jobs:
       # dp303). Also refuses a findby item schema that declares no properties. Self-tests first.
       - name: findby identifiers are keys of the list item (hack/validate-findby-identifiers.py)
         run: python3 hack/validate-findby-identifiers.py
+
+      # Gating, and NOT covered by the gate above: that gate proves an identifier CAN match, not that
+      # the RIGHT object is adopted. IdentityDomain and IdentityProject adopt by name, and a Keystone
+      # project name is unique only WITHIN a domain -- dropping the domain_id filter leaves the findby
+      # gate green while adopting a same-named project from another domain. Also asserts the response
+      # mappings adoption depends on: normalizeItems is a no-op without them, and rdc acts on a
+      # no-match by creating. Runtime adoption is proved against a real Keystone in acmp's
+      # child-sso-federation #38 case (f), not here. Self-checks its own detectors first.
+      - name: findby adoption contract for domain and project (hack/test-findby-adoption-contract.py)
+        run: python3 hack/test-findby-adoption-contract.py
+
+      # Gating on two of three predicates. A resolver whose pointer aliases its own destination has the
+      # resolved value deleted from the request immediately after it is written (stripResolverSources
+      # strips because the entry HAS a resolver, not because it produced anything), and a `when` guard
+      # reading a different path than the resolver can be false while the pointer exists, skipping the
+      # mapping. Both send a request missing the value with nothing erroring anywhere. The third -- a
+      # pointer stripped out of a vendor-echoed container, measured as five writes then
+      # DriftNotConverging -- warns rather than fails, because deciding it needs the vendor's response
+      # schema. Self-test runs first, with historical bad states as positive controls; a sweep that
+      # screens no resolver reports VOID, not PASS.
+      - name: Resolver shapes that fail silently (hack/check-resolver-shape.py)
+        run: python3 hack/check-resolver-shape.py
 
       # Gating. release-tag attaches the stamped CompositionDefinition to a release that release-notes
       # may create concurrently; the publisher must treat "already exists" as success and still fail on
@@ -110,7 +158,7 @@ jobs:
             dir=$(dirname "$cf")
             echo "::group::${dir}"
             helm dependency update "$dir" 2>/dev/null || true
-            helm template release "$dir" >/dev/null \
+            helm template release "$dir" --set authBridge.osInterface=public >/dev/null \
               || echo "::warning::helm template failed for ${dir} (may require values or private deps)"
             helm lint "$dir" || true
             echo "::endgroup::"

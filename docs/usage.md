@@ -53,9 +53,13 @@ writes instead ([openrcSecret](#credentials-from-the-openstack-blueprint-openrcs
 
 ```bash
 helm upgrade --install keystone-kog ./chart -n krateo-system \
+  --set authBridge.osInterface=internal \
   --set authBridge.upstreamEndpoint=http://keystone-api.openstack.svc.cluster.local:5000/v3
 kubectl -n krateo-system wait restdefinition/keystone-kog-project --for=condition=Ready --timeout=300s
 ```
+
+`authBridge.osInterface` is required and has no default. It is `internal` here because the release runs inside the
+OpenStack deployment; use `public` from anywhere else. Without it the render fails with a message that names the key.
 
 This deploys the auth-bridge and the enabled per-resource `RestDefinition`s. Krateo then
 generates the `Identity*` CRDs.
@@ -135,6 +139,7 @@ install; the Secret keeps its name and keys, so this is the way to follow it, in
 ```yaml
 authBridge:
   openrcSecret: keystone-keystone-admin   # in this release's namespace
+  osInterface: internal                   # required, no default
   upstreamEndpoint: http://keystone-api.openstack.svc.cluster.local:5000/v3
 ```
 

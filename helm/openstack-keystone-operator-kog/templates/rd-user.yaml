@@ -18,6 +18,25 @@ spec:
       - user.id
       - user.domain_id
     verbsDescription:
+      # ---- DO NOT ADD A findby HERE BEFORE oasgen-provider #1296 ------------------------
+      # A Keystone user name is unique only WITHIN a domain, and the Default domain already holds
+      # the service users. A findby scoped by a domain resolved from a name would have its filter
+      # silently dropped (#1296) and would search every domain. Measured on IdentityGroup, which
+      # has exactly this shape (acmp child-sso-federation, runs 49887312977 on released 0.4.3 and
+      # 49887306609 on #42's head): when EXACTLY ONE same-named object exists anywhere it is
+      # adopted whatever its domain; when TWO OR MORE exist the reconcile fails closed
+      # ("matched 2 or more items on the declared identifiers") and the CR wedges with nothing
+      # created. So the outcome turns on what already exists when the CR FIRST reconciles, not on
+      # the order Keystone returns rows in -- an earlier note here said "the first match wins",
+      # which that run refuted.
+      # How exposed an install is depends on TOPOLOGY, and this was corrected after an earlier
+      # draft here overstated it: with one Keystone PER TENANT a collision needs two same-named
+      # users in two domains of that same Keystone (e.g. one in `Default` as well as the declared
+      # domain). With one Keystone SHARED across tenants it is the common state, since per-tenant
+      # domains carry the same account names -- and `Default` already holds the service users.
+      # When #1296 ships, the control to run is a same-named user in another domain -- not merely
+      # "it adopted something". Delete this note once that findby exists.
+      # ------------------------------------------------------------------------------------
       - action: create
         method: POST
         path: /users

@@ -91,9 +91,12 @@ authBridge:
   credentialRetrySeconds: 300
   # Cloud name inside clouds.yaml.
   osCloud: openstack
-  # Catalog service type to proxy and the interface to discover.
+  # Catalog service type to proxy.
   serviceType: identity
-  osInterface: internal
+  # REQUIRED, no default: the catalog interface the proxy uses, public, internal or admin. `internal` only where the
+  # OpenStack internal endpoints are reachable (inside the OpenStack deployment); `public` from anywhere else. The chart
+  # refuses to render without it, because a wrong guess fails only at request time.
+  # osInterface: public
   # Override the discovered endpoint (optional, e.g. http://keystone-api.openstack.svc.cluster.local:5000/v3).
   upstreamEndpoint: ""
   image:

@@ -50,6 +50,7 @@ The top-level README holds exactly one declaration:
 ## Other gates
 
 - `check-schema-required.py`: no `required` key in values.schema.json that values.yaml defaults.
+- `check-schema-declares-values.py`: every key of values.yaml is declared in values.schema.json.
 - `test-auth-bridge.py`: the auth-bridge against a fake Keystone.
 - `validate-docs-no-published-credentials.py`: no OpenStack-Helm published password in the docs.
 

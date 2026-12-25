@@ -80,7 +80,7 @@ requires none of them: a Composition may omit `authBridge` entirely (see the 0.3
 | `credentialRetrySeconds` | int | `300` | Seconds before the proxy retries credentials Keystone rejected; until then, or until the Secret changes, requests get 503 without reaching Keystone. |
 | `osCloud` | string | `openstack` | Cloud name inside `clouds.yaml`. |
 | `serviceType` | string | `identity` | Catalog service type to proxy. |
-| `osInterface` | string | `internal` | Catalog interface to discover. |
+| `osInterface` | string | **required, no default** | Catalog interface to discover: `public`, `internal` or `admin`; any other value is refused. `internal` works only where the OpenStack internal endpoints are reachable; use `public` from anywhere else. |
 | `upstreamEndpoint` | string | `""` | Override the discovered endpoint, e.g. `http://keystone-api.openstack.svc.cluster.local:5000/v3`. |
 | `image.repository` | string | `quay.io/airshipit/openstack-client` | Proxy image (ships the openstacksdk + the proxy script). |
 | `image.tag` | string | `2026.1-ubuntu_noble` | Image tag. |
