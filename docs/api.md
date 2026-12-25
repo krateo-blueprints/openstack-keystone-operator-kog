@@ -95,7 +95,7 @@ Kinds and their Keystone endpoints are listed in [overview.md](overview.md#the-r
 For the per-field request shapes, read the OAS subsets in `chart/assets/` (e.g.
 `chart/assets/project.yaml`).
 
-## `IdentityProject` tags (0.4.4)
+## `IdentityProject` tags (0.6.0)
 
 `spec.project.tags` is a list of strings stored as Keystone's native project tags
 (`POST`/`PATCH /projects`, returned by `GET /projects/{id}`). A `key=value` tag is the string
