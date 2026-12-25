@@ -51,7 +51,7 @@ def render():
         shutil.copytree(CHART, dst)
         cf = dst / "Chart.yaml"
         cf.write_text(cf.read_text().replace("CHART_VERSION", "0.0.0-ci"))
-        out = subprocess.run(["helm", "template", "r", str(dst)], check=True, capture_output=True, text=True).stdout
+        out = subprocess.run(["helm", "template", "r", str(dst), "--set", "authBridge.osInterface=internal"], check=True, capture_output=True, text=True).stdout
     docs = [d for d in yaml.safe_load_all(out) if d]
     rd = next(d for d in docs if d["kind"] == "RestDefinition" and d["metadata"]["name"].endswith("-project"))
     cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"].endswith("-project"))
