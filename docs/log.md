@@ -12,6 +12,23 @@ timestamp: 2026-11-18T00:00:00Z
 Curated history; release notes live in GitHub Releases.
 
 
+## 2026-12-25 — 0.6.0: native Keystone tags on IdentityProject
+
+`IdentityProject` accepts `spec.project.tags`, an array of strings written to Keystone's own project tags
+on create and on update (Keystone's `PATCH /projects/{id}` replaces the whole list). The get response
+carries them too, so drift is seen and the update restores the spec's list. A `key=value` tag is the string
+`key=value`. The array is declared `uniqueItems: true`, which the controller reads as a set: order-
+insensitive and exact, so a tag changed, removed or added out of band is drift, with no sort transform.
+Measured with the real comparer of rest-dynamic-controller 1.0.0 (oasgen-provider tag 1.0.0): equal and
+reordered tags give no drift; changed, removed, added (first, middle or last) and duplicated remote tags
+give drift. Keystone's tag limits (80 tags, unique, 1-255 characters, no `/` or `,`; `keystone/resource/schema.py`) are in the request schema, so a bad tag is refused at admission. Needs a controller >= 0.62.0; before it the list is compared positionally. Additive: a project
+without `tags` is unchanged. Gated in CI by `hack/test-project-tags.py` (the rendered CRD schema, the verbs'
+transforms and a model of the set rule, with negative controls).
+
+Run against a live Keystone on 2026-12-26 (OpenStack 2026.1): tags set by the CR are read back from Keystone's
+API; a tag removed, added or changed out of band is restored; 81 tags, a 256-character tag, an empty tag and a
+tag with `/` or `,` are refused at admission; deleting the CR deletes the project.
+
 ## 2026-12-23 — the schema declares all 11 kinds
 
 `restdefinitions.group_role_assignment`, `identity_provider`, `mapping` and `federation_protocol` were in `values.yaml` but not

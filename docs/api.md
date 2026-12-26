@@ -95,6 +95,25 @@ Kinds and their Keystone endpoints are listed in [overview.md](overview.md#the-r
 For the per-field request shapes, read the OAS subsets in `chart/assets/` (e.g.
 `chart/assets/project.yaml`).
 
+## `IdentityProject` tags (0.6.0)
+
+`spec.project.tags` is a list of strings stored as Keystone's native project tags
+(`POST`/`PATCH /projects`, returned by `GET /projects/{id}`). A `key=value` tag is the string
+`key=value`. Keystone's limits are enforced by the generated CRD, so a bad tag is refused at admission
+  instead of by a 400 inside the reconcile loop: at most 80 tags, unique, each 1-255 characters matching
+  `^[^,/]*$` (no `/`, no `,`). Source: `keystone/resource/schema.py` (`_project_tag_name_properties`,
+  `_project_tags_list_properties`), stable/2026.1. The get response schema stays permissive.
+
+- **Drift is exact set equality.** The property is declared `uniqueItems: true`, so the generated CRD
+  marks it `x-kubernetes-list-type: set` and rest-dynamic-controller compares it as a set: order does not
+  matter, and a tag changed, removed OR added out of band is drift. The update sends the spec's whole list
+  (Keystone replaces the list), which restores it exactly. No sort transform is involved.
+- **Needs rest-dynamic-controller / oasgen-provider >= 0.62.0** (set-typed arrays, #617 and the
+  length check, #76). On an older controller the list is compared positionally and prefix-wise: list tags
+  in the order Keystone returns them, and a tag added out of band is not seen as drift.
+- Tags in a CR must be unique (the apiserver refuses duplicates).
+- A project with no `tags` in the spec is left alone: nothing is sent and nothing is compared.
+
 ## `IdentityGroup` and `IdentityGroupRoleAssignment` (0.3.0)
 
 `IdentityGroup` is a flat resource: `spec.name`, `spec.domain` (a domain **name**, resolved to its

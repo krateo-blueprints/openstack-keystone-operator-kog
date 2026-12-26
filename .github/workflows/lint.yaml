@@ -65,6 +65,18 @@ jobs:
           python3 -m pip install --quiet openstacksdk
           python3 hack/test-auth-bridge.py
 
+      # Gating. IdentityProject must carry Keystone's native project tags: spec.project.tags in the
+      # create and update bodies and in the get response (so tag drift is seen and the PATCH restores
+      # it), declared uniqueItems so the controller compares it as a set. Self-tests on mutants.
+      - name: IdentityProject native tags (hack/test-project-tags.py)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml jsonschema
+          docker run -d --name oasgen-render -p 8081:8081 --entrypoint /bin/oasgen-render \
+            ghcr.io/krateo-platformops/oasgen-provider:1.0.0
+          for i in $(seq 1 30); do curl -sf localhost:8081/healthz && break; sleep 1; done
+          OASGEN_RENDER_URL=http://localhost:8081/render python3 hack/test-project-tags.py
+
       # Gating. authBridge.osInterface is required, with no default, and takes only the three Keystone catalog interfaces.
       # A missing or wrong value would fail only at request time, when the proxy finds no endpoint.
       - name: authBridge.osInterface is required, and public, internal or admin

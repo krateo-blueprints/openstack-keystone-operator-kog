@@ -33,6 +33,8 @@ spec:
           whereField: name
           equalsFromCustomResource: spec.project.domain
           selectField: id
+    # spec.project.tags -> Keystone's native project tags. The array is declared uniqueItems, so the controller
+    # compares it as a set (order-insensitive, exact); PATCH replaces the whole list, so drift is restored exactly.
     verbsDescription:
       # ADOPT an existing project instead of creating a second one -- same reasoning as
       # rd-domain.yaml: the get takes {id} from status.project.id, which is absent before the
