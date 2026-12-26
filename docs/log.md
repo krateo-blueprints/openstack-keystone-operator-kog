@@ -25,6 +25,10 @@ give drift. Keystone's tag limits (80 tags, unique, 1-255 characters, no `/` or 
 without `tags` is unchanged. Gated in CI by `hack/test-project-tags.py` (the rendered CRD schema, the verbs'
 transforms and a model of the set rule, with negative controls).
 
+Run against a live Keystone on 2026-12-26 (OpenStack 2026.1): tags set by the CR are read back from Keystone's
+API; a tag removed, added or changed out of band is restored; 81 tags, a 256-character tag, an empty tag and a
+tag with `/` or `,` are refused at admission; deleting the CR deletes the project.
+
 ## 2026-12-23 — the schema declares all 11 kinds
 
 `restdefinitions.group_role_assignment`, `identity_provider`, `mapping` and `federation_protocol` were in `values.yaml` but not

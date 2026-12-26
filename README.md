@@ -24,7 +24,7 @@ the OS-FEDERATION trust (external OIDC/SAML IdP → Keystone), with `IdentityGro
 caveats.
 
 `IdentityProject` carries Keystone's native project tags (`spec.project.tags`, `key=value` strings,
-drift on them, including a tag added out of band, is restored). See [docs/api.md](docs/api.md#identityproject-tags-044).
+drift on them, including a tag added out of band, is restored). See [docs/api.md](docs/api.md#identityproject-tags-060).
 
 Full picture: [docs/index.md](docs/index.md) and [docs/overview.md](docs/overview.md).
 
