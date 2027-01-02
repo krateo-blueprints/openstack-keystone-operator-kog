@@ -32,7 +32,7 @@ Applying it makes Krateo derive a Composition Kind from the chart name. Per the 
 convention the Composition CR is:
 
 - **Group:** `composition.krateo.io`
-- **Version:** `v0-1-0` (derived from the chart version)
+- **Version:** `v0-7-0` (derived from the chart version)
 - **Kind:** `OpenstackKeystoneOperatorKog` (PascalCase of the CD name, hyphens removed)
 
 Its `spec` mirrors the chart values (`authBridge`, `restdefinitions`) — see
@@ -87,8 +87,8 @@ the object exists).
   `spec.user.*`, …) plus a `configurationRef`. Its `status` carries the identifiers and
   `additionalStatusFields` (e.g. `status.project.id`).
 - **`Identity<Res>Configuration`** — version `v1alpha1` (fixed, unlike the managed kinds). It carries the bearer token (from the OAS `http`/`bearer`
-  security scheme) via `spec.authentication.bearer.tokenRef`. Because the auth-bridge
-  injects the real `X-Auth-Token`, the referenced token value is a placeholder. Create one
+  security scheme) via `spec.authentication.bearer.tokenRef`. It is the caller's
+  token of the auth-bridge ([configuration.md](configuration.md)), not a Keystone token. Create one
   `Configuration` per Kind you use.
 
 Kinds and their Keystone endpoints are listed in [overview.md](overview.md#the-resource-set).
@@ -123,11 +123,12 @@ the schema. `status.id` and `status.domain_id` are Keystone's. An update never s
 Keystone refuses to move a group between domains.
 
 `IdentityGroupRoleAssignment` grants one role to one group on one project, all addressed by name
-(`project`, `projectDomain`, `group`, `groupDomain`, `role`); lookups resolve the ids into the path
-of Keystone's check (`GET`, 204/404), grant (`PUT`) and revoke (`DELETE`). Changing any field is a
-different assignment: delete the resource and create a new one.
+(`project`, `projectDomain`, `group`, `groupDomain`, `role`); lookups resolve the ids for the grant (`PUT`)
+and for the search in `GET /role_assignments` that tells whether the role is there. The ids found are kept in the
+status, and the revoke (`DELETE`) uses them. The fields can't be changed: delete the resource and create a new one.
+Up to 0.6.0 the kind never became `Ready` with current versions of oasgen-provider, although the role was granted.
 
-Both need oasgen-provider >= 0.58.0, where a path or query parameter supplied by a lookup is no
+Both need oasgen-provider 0.58.0 or newer (the chart as a whole needs the minimum in the README), where a path or query parameter supplied by a lookup is no
 longer a required spec field (#555).
 
 Measured on GKE against Keystone 2026.1 (`quay.io/airshipit/keystone:2026.1-ubuntu_noble`, OpenStack blueprint 0.3.47), oasgen-provider 0.59.0: a

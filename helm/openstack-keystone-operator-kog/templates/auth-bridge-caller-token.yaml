@@ -1,0 +1,114 @@
+{{- if and .Values.authBridge.enabled (include "openstack-keystone-operator-kog.callerTokenCreate" .) }}
+{{- /* Makes the caller token's Secret when it isn't there. The Role holds `create` and nothing else, so an existing Secret can be
+       neither read nor changed: an upgrade never makes a new token. Nothing here depends on the cluster or on chance, so
+       `helm template` and every upgrade render the same text, and the token is not in it. The Secret belongs to no release and
+       stays after an uninstall. The Job's name follows everything in it, because a Job can't be changed; a new chart version
+       runs it again, which also brings back a Secret that was deleted. */}}
+{{- $name := include "openstack-keystone-operator-kog.callerTokenJobName" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openstack-keystone-operator-kog.labels" . | nindent 4 }}
+# The token of this account is mounted in the Job's pod only.
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openstack-keystone-operator-kog.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openstack-keystone-operator-kog.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-{{ printf "%s%s%s%s" .Chart.Version (.Files.Get "scripts/make-caller-token.py") (include "openstack-keystone-operator-kog.callerTokenSecret" .) (toJson .Values.authBridge) | sha256sum | trunc 8 }}
+  labels:
+    {{- include "openstack-keystone-operator-kog.labels" . | nindent 4 }}
+    app.kubernetes.io/component: caller-token
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "openstack-keystone-operator-kog.name" . }}-caller-token
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: caller-token
+    spec:
+      # Never: a failed pod stays, and with it the log that says why
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: caller-token
+          image: "{{ .Values.authBridge.image.repository }}:{{ .Values.authBridge.image.tag }}"
+          imagePullPolicy: {{ .Values.authBridge.image.pullPolicy }}
+          command:
+            - python3
+            - -I
+            - /app/make-caller-token.py
+          env:
+            - name: SECRET_NAME
+              value: {{ include "openstack-keystone-operator-kog.callerTokenSecret" . | quote }}
+            - name: NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: SECRET_LABELS
+              value: {{ dict "app.kubernetes.io/name" (include "openstack-keystone-operator-kog.name" .) "app.kubernetes.io/component" "caller-token" | toJson | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.authBridge.resources | nindent 12 }}
+          volumeMounts:
+            - name: script
+              mountPath: /app
+      volumes:
+        - name: script
+          configMap:
+            name: {{ include "openstack-keystone-operator-kog.authBridgeName" . }}
+      {{- with .Values.authBridge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.authBridge.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.authBridge.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

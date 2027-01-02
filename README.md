@@ -30,9 +30,9 @@ Full picture: [docs/index.md](docs/index.md) and [docs/overview.md](docs/overvie
 
 ## Install
 
-Requires **oasgen-provider >= 0.58.0**: `IdentityGroup` and `IdentityGroupRoleAssignment` need path and
-query parameters supplied by lookups ([docs/api.md](docs/api.md)). CI reads this minimum
-(`hack/validate-findby-identifiers.py`), so keep it the one place the version is stated.
+Requires **oasgen-provider >= 1.18.0**: `IdentityUser`, `IdentityGroup`, `IdentityProject` and
+`IdentityGroupRoleAssignment` need lookups on reads, which older versions don't run (from 1.16.0; 1.18.0 is the
+oldest version tested). CI reads this minimum, so keep it the one place the version is stated.
 
 Prereq — Krateo's KOG provider and a `clouds.yaml` Secret:
 
@@ -41,6 +41,17 @@ helm repo add krateo https://charts.krateo.io && helm repo update
 helm upgrade --install oasgen-provider krateo/oasgen-provider -n krateo-system --create-namespace
 kubectl -n krateo-system create secret generic keystone-clouds --from-file=clouds.yaml=clouds.yaml
 ```
+
+The auth-bridge answers only callers that send its token, so name the Secret with that token in the `tokenRef` of every
+`Identity*Configuration`. The chart makes it: `<credentials Secret>-caller-token`, key `token`.
+
+**Updating from 0.6.0 or earlier: keep this order**, or the bridge refuses every call with 401 until the token is named:
+
+1. oasgen-provider 1.18.0 or newer.
+2. The token: make the Secret, name it in the `tokenRef` of every `Identity*Configuration`, and wait until the resources are `Ready`.
+3. This chart.
+
+Steps and settings: "The caller's token" in [docs/configuration.md](docs/configuration.md).
 
 Then either as a Helm chart:
 
@@ -91,7 +102,7 @@ metadata:
 stringData:
   secret: <the application credential secret>
 ---
-apiVersion: identity.krateo.io/v1alpha1
+apiVersion: identity.openstack.krateo.io/v1alpha1
 kind: IdentityApplicationCredential
 metadata:
   name: ci-runner
@@ -103,6 +114,9 @@ spec:
       name: my-app-cred
       key: secret
 ```
+
+**Needs 0.7.0 or newer.** Up to 0.6.0 the cluster dropped the part of the definition that reads the
+Secret, and every create of this kind was refused with 400.
 
 The pointer is removed from the request body before it is sent, so Keystone never receives
 `secret_ref` itself. The Secret is always read from the Custom Resource's own namespace: there is
@@ -122,6 +136,37 @@ request-direction resolver, so it supplies a value, it cannot store one. A crede
 created without `secret_ref` cannot be recovered by setting it afterwards: application credentials
 are immutable (this kind has no `update` verb), so the field is read on create and never again.
 Delete the resource and create a new one.
+
+## The password of an `IdentityUser` from a Secret
+
+```yaml
+spec:
+  user:
+    name: reporting
+    domain_id: default
+    password_ref:
+      name: reporting-password
+      key: password
+```
+
+The password is read from that Secret on create and on update. When the Secret changes, the controller sets the new
+password in Keystone at its next reconcile; nobody edits the resource. `password_ref` wins over `password`, and the
+pointer itself never reaches Keystone. Use a generated password of at least 32 characters.
+
+- Setting a password in Keystone ends **all** sessions of that user. Up to oasgen-provider 1.21 the controller looks at the
+  Secret's version, not at its value, so any write to the Secret, even a label, sets the password again: don't touch it between
+  changes. From 1.22.0 only another value does.
+- **`Ready` doesn't prove that the user has the Secret's password.** Keystone never shows a password, so when the controller
+  first sees the user it only remembers the Secret as it is at that moment, and sends the password after the next change. The
+  user silently keeps its earlier password if the Secret changed
+  - during an interrupted create, until the object is `Ready` (a few minutes), or
+  - before an existing user was [handed over](#hand-an-existing-user-over-to-an-object) to the object, for example after a restore.
+
+  So change the Secret only when the object is `Ready` and has `status.resolvedResolversDigest`. If it's too late, give the
+  Secret another new value. After a hand-over, changing the object's `email` or `description` also works: that sends the
+  password the Secret holds now.
+- Where no gap is acceptable, use two users with the same roles that take turns: give the unused one its new password,
+  wait until it is Ready, point the clients at it, and change the other one only after all clients have moved.
 
 ## Known limitation: deleting an `IdentityDomain` does not disable it first
 
@@ -270,15 +315,7 @@ until kubectl exec deploy/<release>-auth-bridge -- \
 Observed as intermittent client timeouts confined to first-install runs; the endpoint exists
 precisely so that a caller can distinguish "serving" from "serving and authenticated".
 
-## Known limitations from oasgen-provider #1296
-
-The runtime does not resolve lookup-supplied values on **read** paths — only on create, update and
-delete. Three kinds in this chart are affected, in two different ways.
-
-Note which versions each applies to: `IdentityGroupRoleAssignment` and `IdentityGroup` are affected
-in **0.4.3 and earlier** as well as here, while `IdentityProject` is affected **only from this
-version**, because its lookup is introduced by the same change that documents it. If you are on
-0.4.3, two kinds are affected, not three.
+## When a create or a delete gets no clear answer
 
 ### If a domain delete hangs, find out which of two causes you have — they have opposite remedies
 
@@ -324,7 +361,7 @@ did reach Keystone and only its answer was lost, 0.4.3 releases the CR with no `
 domain in Keystone, and a re-apply then fails with `409` (child-sso-federation run 50517722692). This
 branch adopts that domain instead, so the hold is the safe side of the trade.
 
-### Deleting an `IdentityDomain` does not disable it first (pre-existing, not #1296)
+### Deleting an `IdentityDomain` does not disable it first
 
 Keystone refuses to delete an enabled domain. This chart's `delete` issues `DELETE /v3/domains/{id}`
 without disabling it, so Keystone answers **403** and the controller retries indefinitely while the
@@ -344,69 +381,110 @@ on published 0.4.3 and 11 in 183 s on this branch, every one `403` (child-sso-fe
 delete the CR. Measured on this branch and 1.16.0 (run 50516920478): the update reached Keystone,
 then one `DELETE` answered `204`, the CR was gone in 6 s and no domain remained.
 
-This is **not** caused by oasgen-provider #1296 and is not fixed by it. Doing it in one step is
+Doing it in one step is
 declarable through `deleteApiRef`, but only on an oasgen-provider install configured for delegation —
 see the first section of this README.
 
-### `IdentityGroupRoleAssignment` cannot be observed (ships enabled)
+### Which kinds wait for you after a create without an answer
 
-Its `get` addresses `/projects/{project_id}/groups/{group_id}/roles/{role_id}`, and **all three path
-ids come from lookups** with no spec field to fall back on. On the read path they are dropped, the
-path keeps three unresolved placeholders, and the request is refused before it is sent. The `create`
-(a `PUT`) and `delete` do resolve, so **the grant is really made at Keystone and the CR then never
-reaches a successful observe** — it does not go `Ready`.
+If Keystone answers 500 or the connection breaks during a create, nobody knows whether the thing exists.
 
-**Evidence, stated precisely:** the declaration above is read from the shipped chart, and the
-runtime's behaviour on read paths is established from its source. The *consequence* — that the kind
-never goes `Ready` — follows from those two, and **has not been observed on a running cluster**: no
-test run has yet enabled this kind. It is a defect found by reading, not by a failure report. If it
-holds, it needs no name collision and no timing window and affects every instance from its first
-reconcile. `restdefinitions.group_role_assignment.enabled` is **`true` by default**, so a default
-install is affected. Until #1296 is released, set it to `false` and grant group roles outside this
-chart, or use `IdentityRoleAssignment` (user-to-project), which addresses its path from spec fields
-and is unaffected.
+| Kind | Keystone made it | Keystone didn't make it |
+|---|---|---|
+| `IdentityRole`, `IdentityApplicationCredential` | waits for you | waits for you |
+| `IdentityDomain`, `IdentityProject`, `IdentityGroup` | found by its name, `Ready` | waits for you |
+| all others | `Ready` by itself | created again, `Ready` by itself |
 
-### `IdentityGroup` and `IdentityProject` adoption is not domain-scoped
+A waiting object isn't `Ready` (reason `CreateOutcomeUnanswerable` or `CreateOutcomeUnknown`). No second one is made. A 401 from the
+auth-bridge isn't such a case: nothing was created, and the create is sent again.
 
-`IdentityGroup` declares a domain filter on its lookup, but the filter **does not reach the wire**:
-the runtime does not resolve it on the read path. The request that goes out
-is `GET /v3/groups?name=<name>`, across **every** domain.
+Look in Keystone for the name first. If it isn't there, remove the mark, and the object is created at the next attempt:
 
-Measured on released **0.4.3** and on the branch for #42 (child-sso-federation runs `49887312977`
-and `49887306609`):
+```sh
+kubectl annotate <resource> <object> -n <namespace> krateo.io/external-create-pending-
+```
 
-| same-named groups in other domains | result |
+If it is there, and nothing else uses it, delete it in Keystone before you remove the mark; otherwise the new create gets a 409.
+
+### `IdentityFederationProvider`: the domain is fixed at the create
+
+`domain_id` and `domain` only count when the identity provider is made. The cluster refuses another `domain_id`: delete the object
+and create a new one. If you add a `domain_id` later that isn't the provider's own, nothing is moved and the object isn't `Ready`
+(`DriftNotConverging`, `identity_provider.domain_id`); remove it again.
+
+Up to 0.6.0 no edit of an object with `domain_id` reached Keystone, not even `enabled: false`. **Such an edit doesn't arrive by
+itself after the update to 0.7.0**: the controller has given up on it (`DriftNotConverging`). Check what the object says, then
+either edit it once more, which sends everything, or remove the controller's two marks:
+
+```sh
+kubectl get identityfederationproviders.identity.openstack.krateo.io -A     # the ones that aren't Ready
+kubectl annotate identityfederationproviders.identity.openstack.krateo.io <object> -n <namespace> \
+  krateo.io/drift-repeats- krateo.io/drift-signature-
+```
+
+### `IdentityUser`: an interrupted create recovers, a foreign user is never taken over
+
+If Keystone answers 500 or the connection breaks while a user is created, nobody knows whether the user
+exists. The controller then looks for the user **this object** created, and adopts it or creates it again.
+A new attempt waits about two minutes, so that a late create can still appear.
+
+To recognise its own user, the create writes the object's UID into the user as `krateo_owner_uid`. Keystone
+stores such extra attributes and shows them to everybody who may read the user.
+
+| A user with this name already exists | Result |
 |---|---|
-| none | correct: the group is created in the declared domain |
-| exactly one | **it is adopted, whatever its domain**, and its id is stored |
-| two or more | the reconcile fails closed (`matched 2 or more items on the declared identifiers`) and the CR wedges with nothing created |
+| in the same domain, not created by this object | refused: Keystone's 409 stays on the object, the user isn't touched |
+| in another domain | no conflict: a second user is created, the other isn't touched |
 
-So the outcome depends on what already exists when the CR **first reconciles**, not on the order
-Keystone returns rows in.
+Limits:
 
-**Do not size your exposure by how many duplicate group names you have — the count works backwards
-here.** *Exactly one* same-named group elsewhere is the dangerous case, because it is adopted
-silently; *many* produce a visible wedge instead. A deployment with widespread duplicate names is
-easier to notice, and a deployment with a single stray duplicate is the one that quietly binds to
-the wrong object. `spec.domain` is required and `GroupSpec` has no `domain_id` field, so
-every install uses the affected path — no configuration avoids it.
+- An object that is applied again while its user still exists, for example after a restore from a backup, has a
+  new UID and is refused with 409. Hand the user over to it (below), delete the user, or use another name.
+- If `spec.user.name` or `spec.user.domain_id` is changed between an interrupted create and its recovery, the
+  first user is not found and stays in Keystone.
+- Whoever may edit users in Keystone can also change `krateo_owner_uid`.
+- Users created with 0.6.0 or earlier have no marker. They keep working, and are deleted, by the id in the status.
 
-**How exposed you are depends on your topology:**
+#### Hand an existing user over to an object
 
-- **One Keystone per tenant** — a collision needs two same-named groups in two domains of that
-  tenant's own Keystone, for example a tenant admin creating `admins` in `Default` as well as in the
-  domain the CR declares. Possible, but it takes a deliberate act.
-- **One Keystone shared across tenants** — this is the exposed case. Per-tenant domains normally
-  carry the same group names (`admins`, `viewers`), so *exactly one same-named group elsewhere* is
-  the common state rather than the unusual one.
+1. Check that the user really belongs to this object: from then on the object changes it and deletes it.
+2. As a Keystone administrator, write the object's UID into the user:
 
-Until #1296 is released, on a shared Keystone either keep group names unique across domains, or
-create groups outside this chart. Note that the fail-closed path is not a safe fallback: it wedges
-the CR with nothing created.
+```sh
+uid=$(kubectl get identityusers.identity.openstack.krateo.io <object> -n <namespace> -o jsonpath='{.metadata.uid}')
+curl -sS -X PATCH "$OS_AUTH_URL/users/<user id>" -H "X-Auth-Token: $OS_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"user\": {\"krateo_owner_uid\": \"$uid\"}}"
+```
 
-The same shape would apply to any lookup added for `IdentityUser`, with a worse blast radius, since
-user names are unique only within a domain and `Default` already holds the service users — see the
-note in `templates/rd-user.yaml`.
+3. The object becomes `Ready` at its next attempt. With `password_ref`, wait for both:
+
+```sh
+kubectl wait identityusers.identity.openstack.krateo.io <object> -n <namespace> --for=condition=Ready --timeout=15m
+kubectl wait identityusers.identity.openstack.krateo.io <object> -n <namespace> --for=jsonpath='{.status.resolvedResolversDigest}' --timeout=15m
+```
+
+4. Only now change the Secret. The user still has the password it had before the hand-over; if the Secret already holds another
+   one, the object is `Ready` and the Secret's password is refused
+   ([why, and the way out](#the-password-of-an-identityuser-from-a-secret)).
+
+Without `password_ref` the user keeps its password until something in the object changes.
+
+### `IdentityGroupRoleAssignment`: what is granted and what is revoked
+
+- Project and group are looked up by name **inside the domain you name**. The same name in another domain is never
+  touched, and a name that doesn't exist is an error on the object, not a grant elsewhere.
+- The object records the ids it granted (`status.project_id`, `group_id`, `role_id`) and revokes exactly these,
+  also if the project or the group was renamed in the meantime. After a rename the object isn't `Ready`: its name
+  doesn't exist any more.
+- **Don't give a name to another project or group while an object uses it.** The object follows the name: the new
+  one gets the role, and the renamed one keeps it until somebody removes it by hand. A group that was deleted and
+  made again is fine: the new one gets the role.
+- Its fields can't be changed: the cluster refuses the edit. Delete the object and create another one. Otherwise
+  the old role would stay with the group, unseen.
+- If the group already has the role, the object takes it over and revokes it when the object is deleted.
+- **Check Keystone if you delete an object that was never `Ready`.** Its ids may not be recorded yet. If the lookups
+  then fail as well (Keystone is down, or something was renamed), the object goes and the role stays. The controller
+  reports it in an event, `OrphanedExternalResourcePossible`.
 
 ## Examples
 

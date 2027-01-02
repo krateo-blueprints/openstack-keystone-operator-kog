@@ -53,16 +53,16 @@ writes instead ([openrcSecret](usage.md#credentials-from-the-openstack-blueprint
 ```bash
 helm upgrade --install keystone-kog ./chart -n krateo-system \
   --set authBridge.osInterface=internal \
-  --set authBridge.upstreamEndpoint=http://keystone-api.openstack.svc.cluster.local:5000/v3
+  --set authBridge.upstreamEndpoint=http://keystone-api.openstack.svc.cluster.local:5000/v3 \
+  --set authBridge.callerToken.secretName=keystone-token
 kubectl -n krateo-system wait restdefinition/keystone-kog-project --for=condition=Ready --timeout=300s
 ```
 
 ## 3. Create a project
 
-The auth-bridge injects a fresh token, so the bearer token below is just a placeholder.
+The Configuration names the caller's token, which the bridge requires. The install above made its Secret, `keystone-token`.
 
 ```bash
-kubectl -n krateo-system create secret generic keystone-token --from-literal=token=managed-by-proxy
 cat <<'EOF' | kubectl apply -f -
 apiVersion: identity.openstack.krateo.io/v1alpha1
 kind: IdentityProjectConfiguration

@@ -29,6 +29,9 @@ components:
         domain_id:
           type: string
           description: Id of the domain the IdP's federated (shadow) users are created in. Immutable after create.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: the domain of an identity provider can't be changed; delete this object and create another
         domain:
           type: string
           description: |

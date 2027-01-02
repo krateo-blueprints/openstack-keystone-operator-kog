@@ -11,6 +11,58 @@ timestamp: 2026-11-18T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2027-01-02 — 0.7.0: a user's password from a Secret, and the caller's token of the auth-bridge
+
+- **A user's password from a Secret:** `IdentityUser` accepts `user.password_ref`, read on create and on update. A changed Secret is
+  enough to change the password in Keystone. README, "The password of an `IdentityUser` from a Secret".
+- **What:** the auth-bridge can require the caller's token (`authBridge.callerToken`), and does by default. A Job of the chart makes the
+  Secret once; or you name one of your own. See "The caller's token" in [configuration.md](configuration.md).
+- **The auth-bridge accepts only request paths that begin with a slash** (else 400), and ends a request whose caller leaves inside a
+  chunked body. It tells a refused caller that the connection ends (`Connection: close`). Otherwise the controller could send its next
+  create on a connection that was being closed, got no answer, and the object could stay at `CreateOutcomeUnanswerable`. Only
+  `IdentityRole` and `IdentityApplicationCredential` stayed there, because the controller can't look them up. No published version
+  had this fault: 0.6.0 refuses nobody. Creates that lose their answer for another reason: README, "Which kinds wait for you".
+- **`IdentityFederationProvider` with `domain_id` can be edited.** Every edit was refused by Keystone with 400, because the update
+  repeated `domain_id`: a new description or issuer never arrived, and a provider switched off with `enabled: false` stayed on in
+  Keystone. Objects with `domain`, or without a domain, were not affected. The update no longer sends `domain_id`, and the cluster
+  refuses a change of it. **An edit that was refused before doesn't arrive by itself after the update**: README,
+  "`IdentityFederationProvider`: the domain is fixed at the create".
+- **Upgrading:** point the `tokenRef` of every Configuration at that Secret. configuration.md has the steps, one of them without a gap. First oasgen-provider 1.18.0 or
+  newer, then the token, then this chart.
+- 0.7.0 also contains the corrections of 2027-01-01 below.
+
+## 2027-01-01 — a dropped Secret mapping, and a user create that got stuck
+
+**Application credentials.** The Secret resolver of `secret_ref` stood under `requestFieldMapping`. Entries of that
+list have no `resolver` field in the RestDefinition CRD, so the API server removed it without an error and the
+Secret was never read. It now stands under `fieldMapping`. The body also carried `user_id`, which Keystone 2026.1
+refuses; a `requestTransform` keeps it out. `hack/check-resolver-shape.py` had read both lists as equal and is
+corrected. `hack/check-restdefinition-fields.py` is new: it compares every field of every RestDefinition with the
+CRD of the declared minimum oasgen-provider.
+
+The new check found two more lost fields: `when` on the `domainId` lookups of `IdentityProject` and
+`IdentityFederationProvider`. An object whose `domain` and `domain_id` name different domains was therefore created
+in `domain`. It never became `Ready`: the controller then tried to move it to `domain_id`, which Keystone refuses
+with 400. The guard now stands in the resolver, and `domain_id` wins, as the definitions always said. Objects with
+only one of them, or with both naming the same domain, are unchanged.
+
+**Users.** After a 500 or a broken connection during the create, `IdentityUser` stayed stuck until
+`krateo.io/external-create-pending` was removed by hand, because it had no findby. A findby by name would take over
+somebody else's user: its password would be overwritten, and it would be deleted with the object. So the create writes the
+object's UID into the user (`krateo_owner_uid`), and the findby returns only the user that carries it. A name that
+is taken stays a 409. Limits: README, "an interrupted create recovers".
+
+**Minimum oasgen-provider 1.18.0** (was 0.58.0). Lookups on reads work from 1.16.0 (issue 1296), so the domain
+filters of `IdentityGroup` and `IdentityProject` now reach Keystone.
+
+**Roles for groups.** `IdentityGroupRoleAssignment` granted the role but never became `Ready`. Issue 1296 didn't
+repair it: the controller decides whether a `get` can be addressed without running lookups, and all ids of this
+one came from lookups. The kind now finds the grant in `GET /role_assignments`, keeps the ids in its status and
+revokes by them. An object whose role is there already becomes `Ready` too; that needed an `update`, which repeats the
+grant. Each assignment is flattened first (`responseTransform`): `group` and `role` are objects in Keystone's
+answer, oasgen typed the status after them, and the cluster refused every status (found on a cluster, not by a check;
+`hack/validate-findby-identifiers.py` refuses that shape now). Its fields can no longer be edited, because an edit left the old role with the group.
+`hack/test-findby-adoption-contract.py` and `hack/validate-findby-identifiers.py` had accepted such a `get`; both refuse it now.
 
 ## 2026-12-25 — 0.6.0: native Keystone tags on IdentityProject
 

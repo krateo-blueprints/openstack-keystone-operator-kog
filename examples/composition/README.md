@@ -16,7 +16,7 @@ timestamp: 2026-08-11T00:00:00Z
 `chart/samples/identity-resources.yaml` and are applied after the CRDs exist.
 
 The `apiVersion`/`Kind` follow the Krateo crdgen convention derived from the chart name
-and version: group `composition.krateo.io`, version `v0-1-0`, Kind
+and version: group `composition.krateo.io`, version `v0-7-0`, Kind
 `OpenstackKeystoneOperatorKog`.
 
 ## Prerequisites

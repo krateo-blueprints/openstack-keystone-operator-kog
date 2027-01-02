@@ -65,6 +65,14 @@ jobs:
           python3 -m pip install --quiet openstacksdk
           python3 hack/test-auth-bridge.py
 
+      # Gating. The bridge requires the caller's token unless an explicit `false` switches it off; the Job that makes the Secret
+      # may only create, and no value is in the render. Plants its own faults.
+      - name: The caller's token is required by default (hack/validate-caller-token.py)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet "pyyaml==6.0.2"
+          python3 hack/validate-caller-token.py helm/openstack-keystone-operator-kog
+
       # Gating. IdentityProject must carry Keystone's native project tags: spec.project.tags in the
       # create and update bodies and in the get response (so tag drift is seen and the PATCH restores
       # it), declared uniqueItems so the controller compares it as a set. Self-tests on mutants.
@@ -120,17 +128,45 @@ jobs:
       - name: findby adoption contract for domain and project (hack/test-findby-adoption-contract.py)
         run: python3 hack/test-findby-adoption-contract.py
 
-      # Gating on two of three predicates. A resolver whose pointer aliases its own destination has the
+      # Gating on three of four predicates. A resolver in `requestFieldMapping` is dropped by the CRD.
+      # One whose pointer aliases its own destination has the
       # resolved value deleted from the request immediately after it is written (stripResolverSources
       # strips because the entry HAS a resolver, not because it produced anything), and a `when` guard
       # reading a different path than the resolver can be false while the pointer exists, skipping the
-      # mapping. Both send a request missing the value with nothing erroring anywhere. The third -- a
+      # mapping. All send a request missing the value with nothing erroring anywhere. The last -- a
       # pointer stripped out of a vendor-echoed container, measured as five writes then
       # DriftNotConverging -- warns rather than fails, because deciding it needs the vendor's response
       # schema. Self-test runs first, with historical bad states as positive controls; a sweep that
       # screens no resolver reports VOID, not PASS.
       - name: Resolver shapes that fail silently (hack/check-resolver-shape.py)
         run: python3 hack/check-resolver-shape.py
+
+      # Gating. The API server removes every field the RestDefinition CRD does not declare, without an error:
+      # up to 0.6.0 the application credential's Secret resolver was lost that way. Renders ALL kinds and compares
+      # them with the CRD of the minimum oasgen-provider in README.md. Self-tests first.
+      - name: No RestDefinition field is dropped by the cluster (hack/check-restdefinition-fields.py)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 hack/check-restdefinition-fields.py
+
+      # Gating. IdentityUser finds again only the user it created (its UID is written into the user), never
+      # one that merely has the same name: that one's password would be overwritten. Refuses four broken copies too.
+      - name: IdentityUser never adopts a foreign user (hack/test-user-owner-lookup.py)
+        run: python3 hack/test-user-owner-lookup.py
+
+      # Gating. Without the Secret's entry on create a user has no password; without it on update a changed Secret never arrives.
+      # Neither shows an error. The same lists carry the object's mark and the user's id, which must stay. Plants its own faults.
+      - name: IdentityUser reads its password from the Secret on both verbs (hack/validate-user-password-ref.py)
+        run: python3 hack/validate-user-password-ref.py
+
+      # Gating. Keystone refuses a PATCH of an identity provider that names its domain, so every edit failed with 400.
+      - name: An identity provider can be edited (hack/validate-identity-provider-update.py)
+        run: python3 hack/validate-identity-provider-update.py
+
+      # Gating. hack/release-preflight refuses a tag when the example Composition names another version; this tests that check.
+      - name: The release preflight's example check (hack/test-validate-example-versions.py)
+        run: python3 hack/test-validate-example-versions.py
 
       # Gating. release-tag attaches the stamped CompositionDefinition to a release that release-notes
       # may create concurrently; the publisher must treat "already exists" as success and still fail on

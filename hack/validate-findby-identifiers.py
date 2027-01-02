@@ -20,12 +20,15 @@ WHAT IT CHECKS, for every rendered RestDefinition that declares a findby verb:
      - the item, through the normalization findby applies first: a response fieldMapping
        (inResponse -> inCustomResource) relocates a field, so a destination resolves through its
        source. A responseTransform (jq) is not evaluated, so an identifier only it supplies is
-       unmatchable here; express the relocation as a fieldMapping;
+       unmatchable here; express the relocation as a fieldMapping, or declare the item in the shape
+       the transform produces;
      - the CR's spec, as oasgen-provider generates it: the create (else dispatch, else update)
        request body, plus every verb's parameters EXCEPT those a request-direction mapping supplies.
        Request mappings are read from BOTH `requestFieldMapping` and `fieldMapping`, because
        oasgen-provider merges the two at load (render/helper.go toDomainFieldMapping). A mapping
        whose source is `spec.<same name>` is self-referential and does not remove the field.
+     A scalar identifier that is an OBJECT at its own path in the response is refused
+     (status_type_problems): the cluster would refuse every status.
   3. The verb's `identifiersMatchPolicy` decides what "can match" means. It is read FROM THE VERB
      (spec.resource.verbsDescription[].identifiersMatchPolicy), and OR is the default:
        AND -> every identifier must be matchable;   OR -> at least one must be.
@@ -37,7 +40,7 @@ applies any request mapping (0.80.0 internal/tools/client/builder/builder.go Bui
 processFields(spec) at L179, step 5 the mappings at L192-193; a mapping whose source is absent is
 skipped, L242-244). IsResourceKnown then asks whether that get call is complete (builder.go
 IsResourceKnown). So when every path parameter of the get is satisfied by a REQUIRED spec field --
-by name, or by a request mapping from a required spec field or a resolver -- the get is used from the
+by name, or by a request mapping from a required spec field -- the get is used from the
 first reconcile:
   4. A findby on such a kind can never run. That is refused as "unreachable because the get is
      spec-buildable". It is not an identifier problem, and a fieldMapping would not repair it.
@@ -210,6 +213,44 @@ def resolves(doc, schema, dotted):
     return True
 
 
+def type_at(doc, schema, dotted):
+    """The declared type at a path, or None when the schema does not declare it."""
+    cur = deref(doc, schema)
+    for seg in dotted.split("."):
+        props = cur.get("properties", {}) or {}
+        if seg not in props:
+            return None
+        cur = deref(doc, props[seg])
+    return cur.get("type") or ("object" if cur.get("properties") else None)
+
+
+def status_type_problems(doc, verbs, item, spec, identifiers):
+    """Identifiers whose status field the cluster would refuse.
+
+    oasgen-provider types status.<identifier> from the get's response, else from the findby's list item
+    (status_builder.go composeStatusSchema, 1.18.0 and 1.24.0). It looks the identifier up at its OWN path; only a
+    mapping written `inCustomResource: status.<identifier>` (or without prefix) redirects it, one to `spec.` does not.
+    The controller then writes the CR-shaped value there. Keystone's assignment has an OBJECT `group`, the CR a
+    group NAME: the API server refused every status, so the kind never recorded an id or became Ready."""
+    get = next((v for v in verbs if v.get("action") == "get"), None)
+    if get is not None:
+        try:
+            item = response_schema(doc, get)
+        except (ValueError, KeyError):
+            return []
+    redirected = {re.sub(r"^status\.", "", m["inCustomResource"]): m["inResponse"] for v in verbs
+                  if v.get("action") in ("get", "findby") for m in v.get("fieldMapping") or []
+                  if m.get("inResponse") and m.get("inCustomResource")}
+    out = []
+    for ident in identifiers:
+        in_status, in_spec = type_at(doc, item, redirected.get(ident, ident)), type_at(doc, spec, ident)
+        if in_status and in_spec and in_status != in_spec and "object" in (in_status, in_spec):
+            out.append("status.%s would be typed %s, but the object carries %s there: the cluster refuses every "
+                       "status. Declare the item in the CR's shape and give the findby a responseTransform"
+                       % (ident, in_status, in_spec))
+    return out
+
+
 def request_mappings(verb):
     """Every request-direction mapping on a verb, from BOTH lists (oasgen merges them at load)."""
     out = list(verb.get("requestFieldMapping") or [])
@@ -275,7 +316,8 @@ def path_params(path):
 
 def get_reachability(doc, verbs, spec):
     """(spec_buildable, how) for the kind's get verb: whether every path parameter is satisfied by a
-    required spec field (by name: step 3), or by a request mapping from one, or by a resolver."""
+    required spec field (by name: step 3), or by a request mapping from one. A resolver does NOT count:
+    IsResourceKnown builds the get without running lookups (tags 0.58.0 to 1.26.2, builder.go)."""
     get = next((v for v in verbs if v.get("action") == "get"), None)
     if get is None:
         return False, "no get verb"
@@ -293,7 +335,7 @@ def get_reachability(doc, verbs, spec):
             if m.get("inPath") != name:
                 continue
             if m.get("resolver"):
-                hit = "%s=resolver" % name
+                return False, ("path parameter %s comes from a resolver, which IsResourceKnown does not run" % name)
             elif (m.get("inCustomResource") or "").startswith("spec.") and \
                     required_path(doc, spec, m["inCustomResource"][len("spec."):]):
                 hit = "%s=%s" % (name, m["inCustomResource"])
@@ -491,6 +533,7 @@ def check(docs, oasgen_min=SPEC_BY_NAME_MIN, exclusions=()):
                     mapped.setdefault(dest, m["inResponse"])
             policy = (verb.get("identifiersMatchPolicy") or "OR").upper()
             ids = res.get("identifiers", []) or []
+            failures += ["%s: %s" % (where, p) for p in status_type_problems(doc, verbs, item, spec, ids)]
             matchable, why_not = [], {}
             for ident in ids:
                 source = mapped.get(ident, ident)
@@ -503,7 +546,7 @@ def check(docs, oasgen_min=SPEC_BY_NAME_MIN, exclusions=()):
                 if not in_item:
                     r = "not a key of the list item" + ("" if source == ident else " (via %s)" % source)
                     if verb.get("responseTransform"):
-                        r += " (a responseTransform is not evaluated here; express the relocation as a fieldMapping)"
+                        r += " (a responseTransform is not evaluated here; express the relocation as a fieldMapping, or declare the transformed item)"
                     reasons.append(r)
                 if not in_spec:
                     reasons.append("not matchable at adoption time: not a field of the generated CR spec, "
@@ -600,7 +643,13 @@ def self_test():
                    "requestFieldMapping": [{"inPath": "id", "inCustomResource": "status.id"}]}]
     mapped_get = [{"action": "get", "method": "GET", "path": "/things/{id}",
                    "fieldMapping": [{"inPath": "id", "inCustomResource": "spec.label"}]}]
+    clash = {"type": "object", "properties": {"group": {"type": "object", "properties": {"id": s, "name": s}}}}
     cases = [
+        ("identifier is a name here and an object in the response", _fixture(clash, ["group"], {
+            "fieldMapping": [{"inResponse": "group.name", "inCustomResource": "spec.group"}]}), True),
+        ("the same item declared flat, with a responseTransform", _fixture(
+            {"type": "object", "properties": {"group": s}}, ["group"],
+            {"responseTransform": {"inline": "{group: .group.name}"}}), False),
         ("nested item, flat identifiers (dp303)", _fixture(nested, flat_ids, {"identifiersMatchPolicy": "AND"}), True),
         ("nested item, mapped identifiers", _fixture(nested, flat_ids, {"identifiersMatchPolicy": "AND",
                                                                         "fieldMapping": mapping}), False),

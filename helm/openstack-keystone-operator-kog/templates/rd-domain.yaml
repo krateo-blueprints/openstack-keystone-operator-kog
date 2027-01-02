@@ -26,7 +26,7 @@ spec:
       #
       # THE RESPONSE MAPPINGS BELOW ARE LOAD-BEARING, NOT DECORATION. rest-dynamic-controller
       # normalises list items before matching (normalizeItems -> NormalizeResponseBody, 4371d7e,
-      # first tagged in 0.25.0; 0.24.0 is the last tag without it, so this repo's >= 0.58.0 floor
+      # first tagged in 0.25.0; 0.24.0 is the last tag without it, so this repo's minimum
       # is well clear of it) -- but ONLY when the findby declares response mappings. With none it
       # compares the raw item against the identifier path verbatim, `domain.name` is simply absent
       # from a flat item, no item matches, and a no-match is acted on by CREATING. That is the

@@ -82,11 +82,11 @@ the chart — see [configuration.md](configuration.md).
 ## Apply your first resource
 
 Each `Identity*` Kind pairs with a generated `<Kind>Configuration` that carries the bearer
-token (from the OAS `http`/`bearer` security scheme). Because the auth-bridge injects the
-real `X-Auth-Token`, that token is a placeholder — any non-empty Secret value works:
+token (from the OAS `http`/`bearer` security scheme). It is the caller's token of the
+auth-bridge, not a Keystone token. The chart makes that Secret when it is installed with `authBridge.callerToken.secretName: keystone-token`;
+see [configuration.md](configuration.md):
 
 ```bash
-kubectl -n krateo-system create secret generic keystone-token --from-literal=token=managed-by-proxy
 kubectl -n krateo-system apply -f chart/samples/identity-resources.yaml
 kubectl -n krateo-system get identityprojects.identity.openstack.krateo.io -w
 ```

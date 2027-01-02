@@ -1,11 +1,10 @@
 # Sample Keystone identity CRs.
 #
 # oasgen-provider generates a per-Kind <Kind>Configuration carrying the bearer
-# token (from the OAS http/bearer security scheme). Because the auth-bridge proxy
-# injects a fresh X-Auth-Token itself, the bearer token here is a placeholder -
-# any non-empty Secret value works. Create one Configuration per Kind you use.
+# token (from the OAS http/bearer security scheme). It is the caller's
+# token of the auth-bridge, not a Keystone token. Create one Configuration per Kind you use.
 #
-# kubectl create secret generic keystone-token --from-literal=token=proxy-injects-real-token -n krateo-system
+# The chart makes the Secret when it is installed with authBridge.callerToken.secretName=keystone-token
 ---
 apiVersion: identity.openstack.krateo.io/v1alpha1
 kind: IdentityProjectConfiguration

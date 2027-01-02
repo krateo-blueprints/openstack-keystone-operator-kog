@@ -21,7 +21,7 @@
 #   hack/release-version.sh derive COMMIT [BASE]      # needs the tags and origin/main fetched
 #
 # derive prints BASE-main.g<sha7> (or -dev.). BASE defaults to the next patch after the newest release tag (0.4.3 ->
-# 0.4.4): this repository names no upcoming version anywhere in the tree (examples/composition is not bumped per
+# 0.4.4): the tree doesn't say reliably which version comes next (examples/composition is bumped only just before a
 # release), so the next patch is the pre-release's base unless the dispatcher passes another. A BASE must be plain X.Y.Z
 # and newer than every release tag: a pre-release of a version already released would sort BEFORE it and could never
 # be the commit tagged.

@@ -51,20 +51,20 @@ prefixed `Identity*` (`IdentityProject`, `IdentityUser`, …), the same reason N
 | Kind | Keystone API | Verbs | Default |
 |------|--------------|-------|---------|
 | `IdentityProject` | `/v3/projects` | create / get / update / delete | on |
-| `IdentityUser` | `/v3/users` | create / get / update / delete | on |
+| `IdentityUser` | `/v3/users` | findby (only its own user) / create / get / update / delete | on |
 | `IdentityRole` | `/v3/roles` | create / get / update / delete | on |
 | `IdentityDomain` | `/v3/domains` | create / get / update / delete | on |
 | `IdentityRoleAssignment` | `GET/PUT/DELETE /v3/projects/{p}/users/{u}/roles/{r}` | get (check) / grant / revoke | on |
 | `IdentityGroup` | `/v3/groups` | findby / create / get / update / delete | on |
-| `IdentityGroupRoleAssignment` | `PUT/DELETE /v3/projects/{p}/groups/{g}/roles/{r}` | get (check) / grant / revoke | on |
-| `IdentityApplicationCredential` | `/v3/users/{u}/application_credentials` | create / get / delete | off — body-leak |
+| `IdentityGroupRoleAssignment` | `PUT/DELETE /v3/projects/{p}/groups/{g}/roles/{r}` | findby (`/v3/role_assignments`) / grant / update (the same grant) / revoke | on |
+| `IdentityApplicationCredential` | `/v3/users/{u}/application_credentials` | create / get / delete | off: needs the user's own account |
 | `IdentityFederationProvider` | `/v3/OS-FEDERATION/identity_providers/{id}` | create / get / update / delete | on |
 | `IdentityMapping` | `/v3/OS-FEDERATION/mappings/{id}` | create / get / update / delete | on |
 | `IdentityFederationProtocol` | `/v3/OS-FEDERATION/identity_providers/{idp}/protocols/{id}` | create / get / update / delete | on |
 
 `IdentityRoleAssignment` and `IdentityGroupRoleAssignment` are grants: a `PUT`/`DELETE` on a
-composite path rather than a CRUD object. Each is observed with Keystone's check endpoint, a `GET` on
-the same path that answers `204` or `404`, so a CR is Ready exactly when the grant exists.
+composite path rather than a CRUD object. The first is observed with Keystone's check endpoint (a `GET` on
+the same path: `204` or `404`), the second in the list of role assignments. A CR is Ready exactly when the grant exists.
 `IdentityDomain` must be disabled (`update` with `enabled:false`) before it can be
 deleted. One resource ships **disabled** with a documented limitation — see
 [configuration.md](configuration.md#disabled-by-default-resources).

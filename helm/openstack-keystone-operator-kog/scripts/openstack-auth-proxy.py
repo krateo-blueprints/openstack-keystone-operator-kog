@@ -26,6 +26,14 @@ Two local endpoints never reach the upstream:
   /_bridge/auth   200 when the current credentials yield a token, 503 when they
                   do not (JSON: state, error, credentials fingerprint prefix).
 
+The bridge can require the caller's token, and does unless CALLER_TOKEN_REQUIRED is
+exactly `false`: every request except the readiness probe must carry
+`Authorization: Bearer <token>` with one of the tokens in CALLER_TOKEN_DIR (a
+mounted Secret, one token per key, read at every request). Anything else is
+answered with 401 and never reaches the upstream. Without a usable token the
+bridge runs and refuses every caller. The generated controllers send the token
+their Configuration names, so that Secret is the one to mount.
+
 Env:
   OS_CLOUD                  cloud name (default: openstack; `envvars` with CRED_DIR)
   CRED_DIR                  directory of OS_* credential files (optional)
@@ -36,11 +44,15 @@ Env:
   MICROVERSION_HEADER       header name to inject a default microversion under (optional)
   MICROVERSION              default microversion value (used only with MICROVERSION_HEADER)
   CREDENTIAL_RETRY_SECONDS  retry period for credentials Keystone rejected (default 300)
+  CALLER_TOKEN_REQUIRED     `false`: callers are not asked for a token (default: they are)
+  CALLER_TOKEN_DIR          directory of accepted caller tokens (default /etc/caller-token)
   LISTEN_PORT               default 8080
 """
 import hashlib
+import hmac
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -58,6 +70,13 @@ MV_HEADER = os.environ.get("MICROVERSION_HEADER", "")
 MV = os.environ.get("MICROVERSION", "")
 RETRY_SECONDS = float(os.environ.get("CREDENTIAL_RETRY_SECONDS", "300"))
 PORT = int(os.environ.get("LISTEN_PORT", "8080"))
+CALLER_TOKEN_REQUIRED = os.environ.get("CALLER_TOKEN_REQUIRED", "true") != "false"
+CALLER_TOKEN_DIR = os.environ.get("CALLER_TOKEN_DIR") or "/etc/caller-token"
+MIN_TOKEN_LENGTH = 32
+REFUSED_LINGER_SECONDS = 5.0   # how long a refused caller's remaining body is read and thrown away
+# Values printed in examples and charts: anybody can know them, so they are no tokens, whatever their length.
+PUBLISHED_TOKENS = frozenset((b"unused-the-auth-bridge-sends-the-keystone-token", b"auth-bridge-injects-the-real-one",
+                              b"proxy-injects-real-token"))
 
 # Variables the Deployment sets explicitly win over same-named credential files (as `env` won over
 # `envFrom` before), and are never removed when a file disappears.
@@ -67,6 +86,49 @@ _HOP = {"content-length", "transfer-encoding", "content-encoding", "connection",
 
 def log(msg):
     print(f"[proxy] {msg}", flush=True)
+
+
+def accepted_tokens():
+    """-> the usable caller tokens. Re-read on every call (small files); why one is not usable is logged when it changes."""
+    tokens, notes = [], []
+    try:
+        for name in sorted(os.listdir(CALLER_TOKEN_DIR)):
+            path = os.path.join(CALLER_TOKEN_DIR, name)
+            if name.startswith("..") or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                token = f.read().strip()
+            if token in PUBLISHED_TOKENS:
+                notes.append(f"key {name} holds a published value and is not accepted")
+            elif len(token) < MIN_TOKEN_LENGTH:
+                notes.append(f"key {name} has fewer than {MIN_TOKEN_LENGTH} characters and is not accepted")
+            else:
+                tokens.append(token)
+    except OSError as exc:
+        tokens, notes = [], [f"can't be read: {exc.strerror}"]
+    note = "; ".join([f"{len(tokens)} accepted"] + notes) + ("" if tokens else ": every caller is refused (is the Secret there, and did the Job that makes it succeed?)")
+    if note != accepted_tokens.last_note:
+        accepted_tokens.last_note = note
+        log(f"caller tokens in {CALLER_TOKEN_DIR}: {note}")
+    return tokens
+
+
+accepted_tokens.last_note = None
+
+
+def caller_allowed(header):
+    """True when callers are not asked for a token, or the header carries an accepted one. No usable token: nobody."""
+    if not CALLER_TOKEN_REQUIRED:
+        return True
+    tokens = accepted_tokens()
+    scheme, _, given = (header or "").partition(" ")
+    given = given.strip().encode()
+    if scheme.lower() != "bearer":
+        return False
+    ok = False
+    for token in tokens:
+        ok |= hmac.compare_digest(token, given)
+    return ok
 
 
 class CredentialsRejected(Exception):
@@ -197,7 +259,11 @@ class Handler(BaseHTTPRequestHandler):
         if "chunked" in te:
             chunks = []
             while True:
-                size_line = self.rfile.readline().split(b";", 1)[0].strip()
+                line = self.rfile.readline()
+                if not line:   # not an empty line: the caller is gone, and would be read for ever
+                    self.close_connection = True
+                    raise ConnectionError("the caller closed the connection inside the body")
+                size_line = line.split(b";", 1)[0].strip()
                 if not size_line:
                     continue
                 size = int(size_line, 16)
@@ -219,10 +285,43 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    def _refuse(self, code, message):
+        """Answer without using the body, and end the connection so that the caller surely gets this answer.
+
+        `Connection: close` is for callers that keep connections: without it the controller sends its next create on this one
+        while it is being closed, gets no answer, and can't know that nothing was created. It then waits for a person. The rest
+        of the body is read (and thrown away) because closing with unread data resets the connection, which can lose the answer.
+        """
+        data = json.dumps({"error_message": f"auth-bridge: {message}"}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")   # also ends this handler's loop
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+        end = time.monotonic() + REFUSED_LINGER_SECONDS
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            while (left := end - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                if not self.connection.recv(65536):
+                    break
+        except OSError:   # the caller is gone, or still sending after that time
+            pass
+
     def _local(self):
         path = self.path.split("?", 1)[0]
         if path == "/_bridge/ready":
             self._send_json(200, {"ready": True})
+            return True
+        if not caller_allowed(self.headers.get("Authorization")):
+            self._refuse(401, "this bridge needs the caller's token (Authorization: Bearer), and it is missing or not accepted")
+            return True
+        if not self.path.startswith("/"):
+            # It is put directly behind the endpoint.
+            self._refuse(400, "the path must begin with /")
             return True
         if path == "/_bridge/auth":
             st = BRIDGE.auth_status()
@@ -234,6 +333,10 @@ class Handler(BaseHTTPRequestHandler):
         headers = {"Accept": "application/json"}
         if MV_HEADER:
             headers[MV_HEADER] = self.headers.get(MV_HEADER, MV)
+        # The caller's global request id, which OpenStack records next to its own; absent on reads.
+        rid = self.headers.get("X-Openstack-Request-Id")
+        if rid:
+            headers["X-Openstack-Request-Id"] = rid
         ct = self.headers.get("Content-Type")
         if ct:
             headers["Content-Type"] = ct
@@ -280,6 +383,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if CALLER_TOKEN_REQUIRED:
+        accepted_tokens()
+    else:
+        log("callers are not asked for a token")
     if not CRED_DIR and not CLOUDS_FILE:
         sys.exit("[proxy] set CRED_DIR (OS_* files) or OS_CLIENT_CONFIG_FILE (clouds.yaml)")
     log(f"listening on :{PORT} cloud={CLOUD} credentials={'dir ' + CRED_DIR if CRED_DIR else 'file ' + CLOUDS_FILE}")

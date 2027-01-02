@@ -33,6 +33,7 @@ whose detectors cannot fire reports a pass for a chart it never really read.
 Exit 0 = all green.
 """
 import copy
+import json
 import os
 import re
 import shutil
@@ -43,6 +44,17 @@ import tempfile
 import yaml
 
 CHART = os.environ.get("CHART_DIR", "helm/openstack-keystone-operator-kog")
+# oasgen-provider #1296 ("a read path never resolves its lookups") is fixed from this version.
+READS_RESOLVE_FROM = (1, 16, 0)
+
+
+def declared_minimum():
+    """The minimum oasgen-provider in README.md, the one place it is stated."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md")) as f:
+        m = re.search(r"oasgen-provider\s*>=\s*(\d+)\.(\d+)\.(\d+)", f.read())
+    if not m:
+        sys.exit("VOID: README.md states no minimum oasgen-provider")
+    return tuple(int(x) for x in m.groups())
 
 
 def render(chart_dir):
@@ -89,7 +101,7 @@ def resolver_only_read_params(res):
             if not loc:
                 continue
             sources.setdefault((loc, m[loc]), set()).add(
-                "spec" if m.get("inCustomResource") else "resolver")
+                "resolver" if m.get("resolver") else "spec")
         for (loc, param), src in sorted(sources.items()):
             if src == {"resolver"}:
                 out.append((v.get("action"), loc, param, v.get("path")))
@@ -123,8 +135,15 @@ def get_nested(obj, path):
 
 def normalize(item, verb):
     """rdc normalizeItems: deep-copy, then apply the findby's OWN response mappings, stripping a
-    leading spec./status. from the destination. A no-op when none are declared."""
+    leading spec./status. from the destination. A no-op when none are declared. A responseTransform
+    runs first and replaces the item."""
     out = copy.deepcopy(item)
+    program = (verb.get("responseTransform") or {}).get("inline")
+    if program:
+        r = subprocess.run(["jq", "-c", program], input=json.dumps(item), capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit("FAIL: the responseTransform does not run: " + r.stderr[:300])
+        out = item = json.loads(r.stdout)
     for m in verb.get("fieldMapping", []) or []:
         if m.get("inResponse") and m.get("inCustomResource"):
             dest = re.sub(r"^(spec|status)\.", "", m["inCustomResource"])
@@ -146,7 +165,7 @@ def matches(item, cr_spec, identifiers, policy="OR"):
 
 
 def query_params(verb):
-    return {m["inQuery"] for m in (verb.get("fieldMapping") or []) if m.get("inQuery")}
+    return {m["inQuery"] for m in ((verb or {}).get("fieldMapping") or []) if m.get("inQuery")}
 
 
 def response_dests(verb):
@@ -162,6 +181,53 @@ DECOY = {"id": "p-decoy", "name": "payments", "domain_id": "d-team-b"}
 CR_PROJECT = {"project": {"name": "payments", "domain_id": "d-team-a"}}
 CR_DOMAIN = {"domain": {"name": "team-a"}}
 DOMAIN_ITEM = {"id": "d-team-a", "name": "team-a"}
+
+
+# One entry of GET /v3/role_assignments?include_names (keystone/api/role_assignments.py _format_entity).
+GRANT = {"scope": {"project": {"id": "p1", "name": "payments", "domain": {"id": "d1", "name": "team-a"}}},
+         "group": {"id": "g1", "name": "admins", "domain": {"id": "d1", "name": "team-a"}},
+         "role": {"id": "r1", "name": "member"}, "links": {"assignment": "http://k/v3/x"}}
+CR_GRANT = {"project": "payments", "projectDomain": "team-a", "group": "admins", "groupDomain": "team-a",
+            "role": "member"}
+
+
+def grant_problems(res):
+    """A role for a group gives people rights: it must be found again exactly, and revoked by the recorded ids."""
+    if res is None:
+        return ["IdentityGroupRoleAssignment is not rendered, so its contract was not checked"]
+    out, verb = [], findby(res) or {}
+    if {re.sub(r'^\["|"\]$', "", q) for q in query_params(verb)} != {"scope.project.id", "group.id", "role.id"}:
+        out.append("the search is not filtered by project, group and role: %s" % sorted(query_params(verb)))
+    static = {q["name"]: q["value"] for q in verb.get("queries") or []}
+    if static.get("include_names") in (None, "0"):
+        out.append("the search does not ask for names, which the identifiers are compared with")
+    if static.get("scope.OS-INHERIT:inherited_to") in (None, "projects"):
+        out.append("the search also returns inherited roles, which are not this grant")
+    if (verb.get("identifiersMatchPolicy") or "OR").upper() != "AND":
+        out.append("one equal name is enough to match (identifiersMatchPolicy is not AND)")
+    ids, item = res.get("identifiers") or [], normalize(GRANT, verb)
+    if not matches(item, CR_GRANT, ids, "AND"):
+        out.append("the grant itself is not recognised")
+    for field in CR_GRANT:
+        if matches(item, dict(CR_GRANT, **{field: "another"}), ids, "AND"):
+            out.append("a grant with another %s is taken for this one" % field)
+    if {k: item.get(k) for k in ("project_id", "group_id", "role_id")} != {"project_id": "p1", "group_id": "g1", "role_id": "r1"}:
+        out.append("the ids of the grant do not reach the status")
+    make, again = ({k: v for k, v in verb.items() if k != "action"} for verb in (
+        next((v for v in res.get("verbsDescription") or [] if v.get("action") == a), {}) for a in ("create", "update")))
+    if not make or make != again:
+        out.append("there is no update that repeats the create, so an object whose role is there already never gets Ready")
+    dele = next((v for v in res.get("verbsDescription") or [] if v.get("action") == "delete"), {})
+    for par in path_params(dele.get("path", "")) or ["?"]:
+        src = [m.get("inCustomResource") or ((m["resolver"].get("dependentLookup") or {}).get("when") or {}).get(
+            "customResourceFieldAbsent", "lookup without guard") for m in dele.get("fieldMapping") or [] if m.get("inPath") == par]
+        if src != ["status." + par, "status." + par]:
+            out.append("the delete does not take %s from the status first and from a lookup only without it: %s" % (par, src))
+    return ["IdentityGroupRoleAssignment: " + x for x in out]
+
+
+def path_params(path):
+    return re.findall(r"{([^}]+)}", path)
 
 
 def self_check():
@@ -281,53 +347,32 @@ def main():
         if DECOY["domain_id"] == CR_PROJECT["project"]["domain_id"]:
             fails.append("negative control is broken: the decoy shares the CR's domain")
 
-    # ---- chart-wide sweep: a READ-PATH parameter whose ONLY source is a resolver is INERT -----
-    # rdc's Observe never runs the resolve pass (resolveRequestFields is called only from
-    # CreateWithResult, Update, Delete and createDispatch), so on a READ verb a resolver-backed
-    # parameter is dropped. oasgen-provider #1296. Two distinct failures follow, and the scope of
-    # this sweep was widened after it MISSED the second one:
-    #   * a dropped QUERY filter -> the request is sent anyway, UNSCOPED, and adoption binds to the
-    #     wrong object when exactly one same-named object exists elsewhere;
-    #   * a dropped PATH parameter -> the path keeps an unresolved placeholder and the request is
-    #     refused before it is dialled, so the kind can NEVER be observed. No collision and no
-    #     timing window needed: broken for every instance from the first reconcile.
-    # Write verbs (create/update/delete) DO resolve, which is why such a kind is created at the
-    # vendor and then never reaches a successful observe.
-    #
-    # SCOPE BOUNDARY, deliberate: this reads `verbsDescription` ONLY, never `dependentLookups`.
-    # A dependent lookup builds its OWN request through runDependentLookups; a verb's parameters go
-    # through BuildCallConfig with its fieldMapping, and #1296 is the second only. A lookup whose
-    # own query omits a filter is a DIFFERENT defect in a different function, which #1296's fix does
-    # not touch, so flagging it here would over-report. `test_lookup_queries_are_out_of_scope`
-    # below holds that line.
-    READ_ACTIONS = ("get", "findby")
-    resolver_only_exempt = {
-        ("IdentityGroup", "findby"):
-            "SHIPPED BROKEN in 0.4.3 and earlier: GroupSpec declares no domain_id property at all "
-            "(`domain` is required, as a NAME), so this filter is resolver-only by construction and "
-            "a same-named group in ANOTHER domain is adopted whenever exactly one exists.",
-        ("IdentityGroupRoleAssignment", "get"):
-            "ENABLED BY DEFAULT in 0.4.3, and broken by derivation rather than by observation: "
-            "all three path ids come from lookups (values.yaml cites oasgen-provider #555, "
-            "'lookup-supplied path ids are not spec fields'), so the get path should keep three "
-            "unresolved placeholders and the kind should never be observable, while create and "
-            "delete resolve and really make the grant. NOT yet seen on a cluster -- this kind has "
-            "never been enabled in a run -- so treat it as a read-derived defect until acmp's arm "
-            "against the #1296 fix branch reports.",
-    }
+    fails += grant_problems(rds.get("IdentityGroupRoleAssignment"))
+    if not grant_problems(None):
+        fails.append("self-check: a missing IdentityGroupRoleAssignment was not reported")
+
+    # ---- chart-wide sweep: a READ parameter whose ONLY source is a resolver ---------------------
+    # Before oasgen-provider 1.16.0 a read (get, findby) never ran its lookups (#1296): a query filter was
+    # dropped and the search went out unscoped, or a path parameter stayed a placeholder and the kind could
+    # never be observed. So such a parameter is right only if the chart's declared minimum has the fix.
+    # Only `verbsDescription` is read, never `dependentLookups`: a lookup builds its own request.
+    minimum = declared_minimum()
+    swept = 0
     for kind, res in sorted(rds.items()):
         for action, loc, param, path in resolver_only_read_params(res):
-            effect = ("the request is sent UNSCOPED and adoption can bind to the wrong object"
-                      if loc == "inQuery" else
-                      "the path keeps an unresolved placeholder and the kind can NEVER be observed")
-            msg = ("%s %s %s: %s '%s' is supplied ONLY by a resolver, which rdc does not evaluate "
-                   "on a read path (oasgen-provider #1296), so %s"
-                   % (kind, action, path, loc, param, effect))
-            if (kind, action) in resolver_only_exempt:
-                print("WARNING (known, exempted) %s" % msg)
-                print("         why tolerated: %s" % resolver_only_exempt[(kind, action)])
-            else:
-                fails.append(msg)
+            swept += 1
+            if action == "get":
+                fails.append("%s get %s: %s '%s' comes only from a lookup. The controller asks whether a get can "
+                             "be addressed WITHOUT running lookups (IsResourceKnown, up to oasgen-provider 1.26.2 "
+                             "at least), so this get is never called and the kind never becomes Ready. Use a findby"
+                             % (kind, path, loc, param))
+            if minimum < READS_RESOLVE_FROM:
+                fails.append("%s %s %s: %s '%s' comes only from a lookup, which a read does not run before "
+                             "oasgen-provider %d.%d.%d (#1296), but README.md declares >= %d.%d.%d"
+                             % ((kind, action, path, loc, param) + READS_RESOLVE_FROM + minimum))
+    if not swept:
+        fails.append("the sweep found no read parameter that comes only from a lookup, though IdentityGroup, "
+                     "IdentityGroupRoleAssignment and IdentityUser have them: it read nothing")
 
     if fails:
         print("FAILURES:")
@@ -336,12 +381,7 @@ def main():
         sys.exit(1)
     print("checked the adoption contract of %d findby verb(s): the domain_id filter is DECLARED "
           "on the project findby" % checked)
-    print("WARNING: declared is NOT sent. rdc's Observe never runs the resolve pass, so the "
-          "resolver-backed domain_id is dropped and the search goes out UNSCOPED -- a same-named "
-          "project in another domain IS adopted at runtime today. Measured by acmp "
-          "child-sso-federation run 49875692648 at c542c2a; oasgen-provider #1296. This check "
-          "passing does NOT mean the wrong-domain case is safe; it means the declaration has not "
-          "regressed. Re-word this once #1296 is released and the runtime control passes.")
+    print("%d read parameter(s) come only from a lookup; the declared minimum oasgen-provider runs them" % swept)
     print("ALL FINDBY ADOPTION CONTRACT TESTS PASSED")
 
 

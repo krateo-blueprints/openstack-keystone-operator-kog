@@ -18,13 +18,12 @@ spec:
       - project.id
       - project.domain_id
     # spec.project.domain (a NAME) -> the domain's id, for the create body. Skipped when the CR gives
-    # domain_id itself, so an explicit id wins and costs no call.
+    # domain_id itself, so an explicit id wins and costs no call. That guard
+    # is `when` in the resolver's `dependentLookup`: on the lookup itself the CRD has no such field.
     dependentLookups:
       - name: domainId
         method: GET
         path: /domains
-        when:
-          customResourceFieldAbsent: spec.project.domain_id
         parameters:
           - inQuery: name
             inCustomResource: spec.project.domain
@@ -49,9 +48,7 @@ spec:
       # The two domain_id mappings are complementary, not alternatives: rest-dynamic-controller
       # SKIPS a mapping whose source is absent, so the explicit one applies when the CR gives
       # spec.project.domain_id, and the lookup applies when it names a domain instead. This
-      # mirrors the create verb's resolver and the `domainId` lookup's own
-      # `customResourceFieldAbsent: spec.project.domain_id` guard, so an explicit id still wins
-      # and still costs no extra call.
+      # mirrors the create verb's resolver, guard included, so an explicit id wins and costs no call.
       #
       # The response mappings are load-bearing for the same reason as rd-domain.yaml: item
       # normalisation is a NO-OP unless the findby declares them, and an unmatched findby is
@@ -66,17 +63,8 @@ spec:
         path: /projects
         itemsPath: projects
         fieldMapping:
-          # ---- REMOVE WITH oasgen-provider #1296 ----------------------------------------
-          # A resolver-backed mapping on a findby verb is INERT. rdc's Observe never runs the
-          # resolve pass: resolveRequestFields is called only from CreateWithResult, Update,
-          # Delete and createDispatch. So the parameter below is silently dropped and the
-          # request is sent ANYWAY -- a scoped search becomes an unscoped one, and the next
-          # step adopts the first item that matches. Measured 2026-12-16 (oasgen-provider
-          # #1296). Response-direction mappings (inResponse) DO work here; only the request
-          # direction is broken. Delete this note once #1296 is released.
-          # The plain spec-sourced domain_id mapping below is honoured; the resolver one is
-          # not. A CR that gives `domain` as a name therefore searches unscoped today.
-          # --------------------------------------------------------------------------------
+          # A domain given by name comes from a lookup. Needs oasgen-provider >= 1.16.0 (issue 1296): before it, a
+          # read never ran its lookups and the search went out without the domain.
           - inQuery: name
             inCustomResource: spec.project.name
           - inQuery: domain_id
@@ -88,6 +76,8 @@ spec:
                 customResourceFieldPresent: spec.project.domain
               dependentLookup:
                 name: domainId
+                when:
+                  customResourceFieldAbsent: spec.project.domain_id
           - inResponse: name
             inCustomResource: spec.project.name
           - inResponse: id
@@ -103,6 +93,8 @@ spec:
                 customResourceFieldPresent: spec.project.domain
               dependentLookup:
                 name: domainId
+                when:
+                  customResourceFieldAbsent: spec.project.domain_id
         # `domain` is the lookup's input, not a Keystone field: never send it.
         requestTransform:
           inline: '.project |= del(.domain)'
