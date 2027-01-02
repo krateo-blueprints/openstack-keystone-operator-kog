@@ -1,0 +1,29 @@
+name: throwaway-count
+on:
+  push:
+    branches:
+      - throwaway/security-workflow-test
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: krateo-platformops/frontend
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          upload: never
+          output: sarif
+      - name: counts only
+        run: |
+          jq -r '.runs[] | ([.tool.driver.rules[]?, .tool.extensions[]?.rules[]?] | map({key: .id, value: (.properties["security-severity"] // "none")}) | from_entries) as $s
+            | .results[] | ($s[.ruleId] // "unknown")
+            | if . == "none" or . == "unknown" then . else (tonumber | if . >= 9 then "critical" elif . >= 7 then "high" elif . >= 4 then "medium" else "low" end) end' sarif/*.sarif | sort | uniq -c | sed 's/^/COUNT /'
+          jq -r '"COUNT total \([.runs[].results | length] | add), files \([.runs[].invocations[]?.toolExecutionNotifications[]? | select(.descriptor.id | test("extracted|successfully"; "i"))] | length)"' sarif/*.sarif
