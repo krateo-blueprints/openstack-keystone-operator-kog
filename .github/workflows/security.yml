@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   security:
-    uses: krateo-platformops/.github/.github/workflows/security.yml@02a7e4c291d570d1b1181fcd0b86b460c18b19e3 # throwaway test
+    uses: krateo-platformops/.github/.github/workflows/security.yml@d588f5108a80403d6fc184e8b834d78e0cc0707c # throwaway test
