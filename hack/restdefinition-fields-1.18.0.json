@@ -1,0 +1,616 @@
+{
+ "fields": {
+  "apiVersion": "value",
+  "kind": "value",
+  "metadata": "value",
+  "spec": {
+   "fields": {
+    "oasPath": "value",
+    "resource": {
+     "fields": {
+      "absenceIsAuthoritative": {
+       "fields": {
+        "after": "value",
+        "lookupIsComplete": "value",
+        "matchFieldsAreImmutable": "value"
+       }
+      },
+      "additionalStatusFields": {
+       "items": "value"
+      },
+      "compareScope": "value",
+      "configurationFields": {
+       "items": {
+        "fields": {
+         "fromOpenAPI": {
+          "fields": {
+           "in": "value",
+           "name": "value"
+          }
+         },
+         "fromRestDefinition": {
+          "fields": {
+           "actions": {
+            "items": "value"
+           }
+          }
+         }
+        }
+       }
+      },
+      "createApiRef": {
+       "fields": {
+        "extras": "any",
+        "name": "value",
+        "namespace": "value",
+        "notFoundExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        },
+        "statusSchema": {
+         "values": "value"
+        },
+        "upToDateExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        }
+       }
+      },
+      "deleteApiRef": {
+       "fields": {
+        "extras": "any",
+        "name": "value",
+        "namespace": "value",
+        "notFoundExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        },
+        "statusSchema": {
+         "values": "value"
+        },
+        "upToDateExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        }
+       }
+      },
+      "dependentLookups": {
+       "items": {
+        "fields": {
+         "match": {
+          "fields": {
+           "equalsFromCustomResource": "value",
+           "itemsAt": "value",
+           "onMissing": "value",
+           "selectField": "value",
+           "whereField": "value"
+          }
+         },
+         "method": "value",
+         "name": "value",
+         "oasPath": "value",
+         "parameters": {
+          "items": {
+           "fields": {
+            "fromLookup": "value",
+            "inCustomResource": "value",
+            "inPath": "value",
+            "inQuery": "value",
+            "valueMapping": {
+             "fields": {
+              "aliases": {
+               "items": {
+                "fields": {
+                 "apiValue": "value",
+                 "customResourceValue": "value"
+                }
+               }
+              },
+              "jq": {
+               "fields": {
+                "entrypoint": "value",
+                "inline": "value",
+                "ref": "value"
+               }
+              },
+              "type": "value"
+             }
+            }
+           }
+          }
+         },
+         "path": "value",
+         "select": "value"
+        }
+       }
+      },
+      "excludedSpecFields": {
+       "items": "value"
+      },
+      "identifiers": {
+       "items": "value"
+      },
+      "includedSpecFields": {
+       "items": "value"
+      },
+      "kind": "value",
+      "observeApiRef": {
+       "fields": {
+        "extras": "any",
+        "name": "value",
+        "namespace": "value",
+        "notFoundExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        },
+        "statusSchema": {
+         "values": "value"
+        },
+        "upToDateExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        }
+       }
+      },
+      "pruneUpdateBody": "value",
+      "requirePresentFields": {
+       "items": "value"
+      },
+      "updateApiRef": {
+       "fields": {
+        "extras": "any",
+        "name": "value",
+        "namespace": "value",
+        "notFoundExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        },
+        "statusSchema": {
+         "values": "value"
+        },
+        "upToDateExpr": {
+         "fields": {
+          "entrypoint": "value",
+          "inline": "value",
+          "ref": "value"
+         }
+        }
+       }
+      },
+      "verbsDescription": {
+       "items": {
+        "fields": {
+         "action": "value",
+         "async": {
+          "fields": {
+           "mode": "value",
+           "operationRef": {
+            "fields": {
+             "in": "value",
+             "jq": {
+              "fields": {
+               "entrypoint": "value",
+               "inline": "value",
+               "ref": "value"
+              }
+             },
+             "path": "value"
+            }
+           },
+           "poll": {
+            "fields": {
+             "failureValues": {
+              "items": "value"
+             },
+             "handleParam": "value",
+             "intervalSeconds": "value",
+             "maxAttempts": "value",
+             "method": "value",
+             "path": "value",
+             "statusPath": "value",
+             "successValues": {
+              "items": "value"
+             },
+             "timeoutSeconds": "value"
+            }
+           },
+           "postGet": "value"
+          }
+         },
+         "conflictNotCreated": {
+          "items": {
+           "fields": {
+            "equals": {
+             "items": "value"
+            },
+            "path": "value"
+           }
+          }
+         },
+         "correlation": {
+          "fields": {
+           "echoedAt": "value",
+           "fromSpec": "value",
+           "observe": {
+            "fields": {
+             "itemsPath": "value",
+             "method": "value",
+             "pagination": {
+              "fields": {
+               "continuationToken": {
+                "fields": {
+                 "maxPages": "value",
+                 "request": {
+                  "fields": {
+                   "tokenIn": "value",
+                   "tokenPath": "value"
+                  }
+                 },
+                 "response": {
+                  "fields": {
+                   "hasMorePath": "value",
+                   "tokenIn": "value",
+                   "tokenPath": "value"
+                  }
+                 }
+                }
+               },
+               "offsetLimit": {
+                "fields": {
+                 "maxPages": "value",
+                 "request": {
+                  "fields": {
+                   "limit": "value",
+                   "limitIn": "value",
+                   "limitPath": "value",
+                   "offsetIn": "value",
+                   "offsetPath": "value",
+                   "startOffset": "value"
+                  }
+                 },
+                 "response": {
+                  "fields": {
+                   "body": {
+                    "fields": {
+                     "totalItemsPath": "value"
+                    }
+                   },
+                   "endsOnEmptyPage": "value"
+                  }
+                 }
+                }
+               },
+               "pageNumber": {
+                "fields": {
+                 "maxPages": "value",
+                 "request": {
+                  "fields": {
+                   "pageIn": "value",
+                   "pagePath": "value",
+                   "pageSize": "value",
+                   "sizeIn": "value",
+                   "sizePath": "value",
+                   "startPage": "value"
+                  }
+                 },
+                 "response": {
+                  "fields": {
+                   "body": {
+                    "fields": {
+                     "totalItemsPath": "value",
+                     "totalPagesPath": "value"
+                    }
+                   },
+                   "header": {
+                    "fields": {
+                     "absentMeans": "value",
+                     "matches": "value",
+                     "name": "value"
+                    }
+                   }
+                  }
+                 }
+                }
+               },
+               "type": "value"
+              }
+             },
+             "path": "value",
+             "queries": {
+              "items": {
+               "fields": {
+                "name": "value",
+                "value": "value"
+               }
+              }
+             },
+             "responseTransform": {
+              "fields": {
+               "entrypoint": "value",
+               "inline": "value",
+               "ref": "value"
+              }
+             }
+            }
+           }
+          }
+         },
+         "fieldMapping": {
+          "items": {
+           "fields": {
+            "defaultIfAbsent": "any",
+            "inBody": "value",
+            "inCustomResource": "value",
+            "inPath": "value",
+            "inQuery": "value",
+            "inResponse": "value",
+            "resolver": {
+             "fields": {
+              "dependentLookup": {
+               "fields": {
+                "name": "value",
+                "when": {
+                 "fields": {
+                  "customResourceFieldAbsent": "value"
+                 }
+                }
+               }
+              },
+              "secretRef": {
+               "fields": {
+                "keyFromCustomResource": "value",
+                "nameFromCustomResource": "value"
+               }
+              },
+              "type": "value",
+              "when": {
+               "fields": {
+                "customResourceFieldPresent": "value"
+               }
+              }
+             }
+            },
+            "valueMapping": {
+             "fields": {
+              "aliases": {
+               "items": {
+                "fields": {
+                 "apiValue": "value",
+                 "customResourceValue": "value"
+                }
+               }
+              },
+              "jq": {
+               "fields": {
+                "entrypoint": "value",
+                "inline": "value",
+                "ref": "value"
+               }
+              },
+              "type": "value"
+             }
+            }
+           }
+          }
+         },
+         "headers": {
+          "items": {
+           "fields": {
+            "name": "value",
+            "value": "value"
+           }
+          }
+         },
+         "identifierComparison": "value",
+         "identifiersMatchPolicy": "value",
+         "itemsPath": "value",
+         "method": "value",
+         "notFoundBody": {
+          "fields": {
+           "entrypoint": "value",
+           "inline": "value",
+           "ref": "value"
+          }
+         },
+         "notFoundCodes": {
+          "items": "value"
+         },
+         "oasPath": "value",
+         "pagination": {
+          "fields": {
+           "continuationToken": {
+            "fields": {
+             "maxPages": "value",
+             "request": {
+              "fields": {
+               "tokenIn": "value",
+               "tokenPath": "value"
+              }
+             },
+             "response": {
+              "fields": {
+               "hasMorePath": "value",
+               "tokenIn": "value",
+               "tokenPath": "value"
+              }
+             }
+            }
+           },
+           "offsetLimit": {
+            "fields": {
+             "maxPages": "value",
+             "request": {
+              "fields": {
+               "limit": "value",
+               "limitIn": "value",
+               "limitPath": "value",
+               "offsetIn": "value",
+               "offsetPath": "value",
+               "startOffset": "value"
+              }
+             },
+             "response": {
+              "fields": {
+               "body": {
+                "fields": {
+                 "totalItemsPath": "value"
+                }
+               },
+               "endsOnEmptyPage": "value"
+              }
+             }
+            }
+           },
+           "pageNumber": {
+            "fields": {
+             "maxPages": "value",
+             "request": {
+              "fields": {
+               "pageIn": "value",
+               "pagePath": "value",
+               "pageSize": "value",
+               "sizeIn": "value",
+               "sizePath": "value",
+               "startPage": "value"
+              }
+             },
+             "response": {
+              "fields": {
+               "body": {
+                "fields": {
+                 "totalItemsPath": "value",
+                 "totalPagesPath": "value"
+                }
+               },
+               "header": {
+                "fields": {
+                 "absentMeans": "value",
+                 "matches": "value",
+                 "name": "value"
+                }
+               }
+              }
+             }
+            }
+           },
+           "type": "value"
+          }
+         },
+         "partialFields": {
+          "items": "value"
+         },
+         "path": "value",
+         "queries": {
+          "items": {
+           "fields": {
+            "name": "value",
+            "value": "value"
+           }
+          }
+         },
+         "requestFieldMapping": {
+          "items": {
+           "fields": {
+            "inBody": "value",
+            "inCustomResource": "value",
+            "inPath": "value",
+            "inQuery": "value"
+           }
+          }
+         },
+         "requestTransform": {
+          "fields": {
+           "entrypoint": "value",
+           "inline": "value",
+           "ref": "value"
+          }
+         },
+         "responseTransform": {
+          "fields": {
+           "entrypoint": "value",
+           "inline": "value",
+           "ref": "value"
+          }
+         },
+         "successCodes": {
+          "items": "value"
+         },
+         "tolerateCodes": {
+          "items": "value"
+         }
+        }
+       }
+      }
+     }
+    },
+    "resourceGroup": "value",
+    "serverURL": "value"
+   }
+  },
+  "status": {
+   "fields": {
+    "authSecretDigest": "value",
+    "authSecretRBACNamespaces": {
+     "items": "value"
+    },
+    "conditions": {
+     "items": {
+      "fields": {
+       "lastTransitionTime": "value",
+       "message": "value",
+       "reason": "value",
+       "status": "value",
+       "type": "value"
+      }
+     }
+    },
+    "configuration": {
+     "fields": {
+      "apiVersion": "value",
+      "kind": "value"
+     }
+    },
+    "digest": "value",
+    "generatorBuild": "value",
+    "hasSecuritySchemes": "value",
+    "oasHash": "value",
+    "oasPath": "value",
+    "resource": {
+     "fields": {
+      "apiVersion": "value",
+      "kind": "value"
+     }
+    },
+    "resourceHash": "value",
+    "schemaWarnings": {
+     "items": "value"
+    },
+    "secretRefDigest": "value",
+    "secretRefRBACNamespaces": {
+     "items": "value"
+    }
+   }
+  }
+ }
+}

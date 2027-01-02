@@ -23,13 +23,12 @@ spec:
     additionalStatusFields:
       - identity_provider.id
     # spec.identity_provider.domain (a NAME) -> the domain's id, for the create body. Skipped when the CR
-    # gives domain_id itself, so an explicit id wins and costs no call.
+    # gives domain_id itself, so an explicit id wins and costs no call. That guard
+    # is `when` in the resolver's `dependentLookup`: on the lookup itself the CRD has no such field.
     dependentLookups:
       - name: domainId
         method: GET
         path: /domains
-        when:
-          customResourceFieldAbsent: spec.identity_provider.domain_id
         parameters:
           - inQuery: name
             inCustomResource: spec.identity_provider.domain
@@ -52,6 +51,8 @@ spec:
                 customResourceFieldPresent: spec.identity_provider.domain
               dependentLookup:
                 name: domainId
+                when:
+                  customResourceFieldAbsent: spec.identity_provider.domain_id
         # `domain` is the lookup's input, not a Keystone field: never send it.
         requestTransform:
           inline: '.identity_provider |= del(.domain)'
@@ -68,8 +69,9 @@ spec:
         fieldMapping:
           - inPath: id
             inCustomResource: spec.id
+        # Keystone takes the domain only at the create and refuses a PATCH that names it, even with the same value (400).
         requestTransform:
-          inline: '.identity_provider |= del(.domain)'
+          inline: '.identity_provider |= del(.domain, .domain_id)'
       - action: delete
         method: DELETE
         path: /OS-FEDERATION/identity_providers/{id}

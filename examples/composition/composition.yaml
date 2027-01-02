@@ -8,13 +8,13 @@
 #
 # The apiVersion/Kind below follow the Krateo crdgen convention:
 #   group   = composition.krateo.io
-#   version = v0-1-0   (derived from chart version 0.1.0)
+#   version = v0-7-0   (derived from chart version 0.7.0)
 #   Kind    = OpenstackKeystoneOperatorKog   (PascalCase of the CD name, hyphens removed)
 #
 # Prereq: a Secret named by authBridge.cloudsSecret holding clouds.yaml, e.g.
 #   kubectl create secret generic keystone-clouds \
 #     --from-file=clouds.yaml=clouds.yaml -n krateo-system
-apiVersion: composition.krateo.io/v0-1-0
+apiVersion: composition.krateo.io/v0-7-0
 kind: OpenstackKeystoneOperatorKog
 metadata:
   name: openstack-keystone-kog
@@ -23,6 +23,9 @@ spec:
   authBridge:
     enabled: true
     cloudsSecret: keystone-clouds
+    # The chart makes this Secret; name it in the tokenRef of every Configuration.
+    callerToken:
+      secretName: keystone-token
     # Required, no default: internal because this example runs inside the OpenStack deployment.
     osInterface: internal
     # The key user input: the in-cluster Keystone identity endpoint.
@@ -36,7 +39,7 @@ spec:
       enabled: true
     role_assignment:
       enabled: true
-    # Off by default (documented crdgen / body-leak caveats):
+    # Off by default (only the user itself can create its application credentials):
     domain:
       enabled: true
     group:

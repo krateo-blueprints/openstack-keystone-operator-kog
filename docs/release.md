@@ -9,16 +9,18 @@ timestamp: 2026-11-12T00:00:00Z
 
 # Release
 
-One plain-SemVer git tag (`X.Y.Z`, **no** `v` prefix) publishes the chart. Nothing is bumped by
-hand: `version: CHART_VERSION` in `helm/openstack-keystone-operator-kog/Chart.yaml` and
+One plain-SemVer git tag (`X.Y.Z`, **no** `v` prefix) publishes the chart. Only the examples are
+bumped by hand (below): `version: CHART_VERSION` in `helm/openstack-keystone-operator-kog/Chart.yaml` and
 `spec.chart.version: CHART_VERSION` in the root `compositiondefinition.yaml` are stamped from the
 tag. `appVersion` is the Keystone release the chart is validated against, not the chart version.
 
 ## Cut a release
 
-1. Merge the change to `main`. [`lint.yaml`](../.github/workflows/lint.yaml) runs on the merge
+1. Name the new version in `examples/composition/` and `docs/api.md` (`vX-Y-Z`): the apiVersion of a Composition follows the
+   chart version, and nothing stamps the examples. `hack/release-preflight X.Y.Z` checks it, and the release refuses the tag otherwise.
+2. Merge the change to `main`. [`lint.yaml`](../.github/workflows/lint.yaml) runs on the merge
    commit (it runs on every push to `main`).
-2. Wait until that **whole** lint run has concluded successfully, then tag the merge commit:
+3. Wait until that **whole** lint run has concluded successfully, then tag the merge commit:
 
    ```bash
    git tag X.Y.Z <merge-sha>

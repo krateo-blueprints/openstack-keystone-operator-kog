@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screen every RestDefinition resolver for the three shapes that fail SILENTLY.
+"""Screen every RestDefinition resolver for the four shapes that fail SILENTLY.
 
 WHY A SCREEN AND NOT A TEST. Each defect below produces a request that is accepted by the
 cluster, accepted by the vendor, and reported Ready -- while the value the author declared
@@ -8,6 +8,12 @@ so nothing short of reading the assembled request body distinguishes a working d
 from a broken one. A declaration-shape screen is the only instrument that runs in CI.
 
 THE PREDICATES, and what measured each one:
+
+  A0  RESOLVER IN THE OLDER LIST -- the entry sits under `requestFieldMapping`. That list's entries have no
+      `resolver` field in the CRD, so the API server removes it and keeps the rest of the entry. The
+      Secret is never read, and the pointer itself goes out in the body. This screen read both lists as
+      equal, and its own good example used the older one, so 0.6.0 passed with exactly this fault.
+      hack/check-restdefinition-fields.py refuses ANY field the CRD drops; this names the one that matters here.
 
   A1  ALIASED POINTER -- inCustomResource normalizes onto inBody.
       stripResolverSources (rest-dynamic-controller internal/tools/client/builder/builder.go,
@@ -180,6 +186,12 @@ def evaluate(doc, label=None):
                     continue
                 if entry.get("resolver"):
                     count += 1
+                    if key == "requestFieldMapping":
+                        findings.append((
+                            "A0", "%s/%s %s" % (kind, action, request_destination(entry)[1]),
+                            "RESOLVER IN requestFieldMapping: the CRD has no `resolver` there, so the API "
+                            "server drops it and the value is never resolved. Move the entry to `fieldMapping`.",
+                            True))
                 findings.extend(findings_for_entry(kind, action, entry))
     return findings, count
 
@@ -190,9 +202,9 @@ def evaluate(doc, label=None):
 # and were caught on a cluster.
 # ---------------------------------------------------------------------------
 
-def _doc(mapping):
+def _doc(mapping, key="fieldMapping"):
     return {"spec": {"resource": {"kind": "Thing", "verbsDescription": [
-        {"action": "create", "requestFieldMapping": mapping}]}}}
+        {"action": "create", key: mapping}]}}}
 
 
 _CLEAN = _doc([{
@@ -202,6 +214,9 @@ _CLEAN = _doc([{
                  "secretRef": {"nameFromCustomResource": "spec.extra.bmc_secret.name",
                                "keyFromCustomResource": "spec.extra.bmc_secret.key"},
                  "when": {"customResourceFieldPresent": "spec.extra.bmc_secret.name"}}}])
+
+# What 0.6.0 shipped: the same correct entry, in the list whose entries have no `resolver`.
+_OLDER_LIST = _doc(_CLEAN["spec"]["resource"]["verbsDescription"][0]["fieldMapping"], "requestFieldMapping")
 
 _ALIASED = _doc([{
     "inBody": "driver_info.redfish_password",
@@ -230,6 +245,10 @@ def self_test():
         failures.append("NEGATIVE CONTROL FAILED: the known-good pointer shape produced %r" % (clean,))
     if n_clean != 1:
         failures.append("NEGATIVE CONTROL FAILED: resolver not counted (%d)" % n_clean)
+
+    older, _ = evaluate(_OLDER_LIST)
+    if [f[0] for f in older if f[3]] != ["A0"]:
+        failures.append("POSITIVE CONTROL A0 FAILED: a resolver in requestFieldMapping gave %r" % (older,))
 
     aliased, _ = evaluate(_ALIASED)
     if not [f for f in aliased if f[0] == "A1"]:
@@ -260,7 +279,7 @@ def main():
     if failures:
         print("SELF-TEST FAILED -- the screen is not trustworthy, so the sweep is not reported.")
         return 2
-    print("  ok: clean shape silent, A1 flagged, A2 flagged, normalization collapses the prefix,"
+    print("  ok: clean shape silent, A0 flagged, A1 flagged, A2 flagged, normalization collapses the prefix,"
           " non-resolver mappings out of scope")
 
     paths = []

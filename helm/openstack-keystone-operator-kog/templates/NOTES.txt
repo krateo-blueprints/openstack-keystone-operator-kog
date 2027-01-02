@@ -1,0 +1,31 @@
+{{- if .Values.authBridge.enabled }}
+{{- if include "openstack-keystone-operator-kog.callerTokenRequired" . }}
+The bridge answers only callers that send its token. Point every Configuration of this provider at it:
+
+  spec:
+    authentication:
+      bearer:
+        tokenRef:
+          name: {{ include "openstack-keystone-operator-kog.callerTokenSecret" . }}
+          namespace: {{ .Release.Namespace }}
+          key: token
+
+{{- if include "openstack-keystone-operator-kog.callerTokenCreate" . }}
+
+The chart makes this Secret if it isn't there, and never changes it. Check that it exists (this shows no value):
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "openstack-keystone-operator-kog.callerTokenSecret" . }}
+{{- else }}
+
+authBridge.callerToken.create is false, so the chart does not make this Secret. Make it with a random value of at least
+32 characters under the key `token`.
+{{- end }}
+
+Every key of the Secret is an accepted token, also an old one that was left in it.
+
+Without the Secret, or with another token, the bridge runs and answers 401 to everybody. Resources stay as they are
+meanwhile, and go on by themselves once the token is right.
+{{- else }}
+authBridge.callerToken.required is false: the bridge doesn't ask callers for a token.
+{{- end }}
+{{- end }}

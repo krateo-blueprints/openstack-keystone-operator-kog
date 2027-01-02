@@ -30,7 +30,28 @@ components:
           description: Owning domain ID.
         password:
           type: string
-          description: Initial password.
+          description: |
+            A password, sent as-is. Prefer `password_ref` below: a value written here is stored in plaintext in the
+            Custom Resource and is readable by anyone who can get it. `password_ref` wins if both are set.
+        password_ref:
+          type: object
+          description: |
+            Sources `password` from a Kubernetes Secret in the Custom Resource's own namespace, on create and on
+            update. When the Secret changes, the new password is set in Keystone, which ends the user's sessions.
+            The pointer itself is removed from the request body, so Keystone never receives these two fields.
+            Both members are required together, because the resolver's `when` guard reads `name` alone.
+          required:
+            - name
+            - key
+          properties:
+            name:
+              type: string
+              minLength: 1
+              description: Name of the Secret, read from the Custom Resource's own namespace.
+            key:
+              type: string
+              minLength: 1
+              description: Key within that Secret's `data` holding the password.
         email:
           type: string
         enabled:
@@ -64,10 +85,51 @@ components:
       properties:
         user:
           $ref: '#/components/schemas/UserSummary'
+    UserList:
+      type: object
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSummary'
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              description: The request's own URL, query included.
 security:
   - bearer: []
 paths:
   /users:
+    get:
+      operationId: listUsers
+      summary: List users (used only to find again the user an object created)
+      tags:
+        - users
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: domain_id
+          in: query
+          schema:
+            type: string
+        - name: krateo_owner_uid
+          in: query
+          description: Not a Keystone filter. Keystone ignores it and repeats it in `links.self`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
     post:
       operationId: createUser
       summary: Create a user

@@ -5,7 +5,8 @@ info:
     Grant/revoke a role to a GROUP on a project, addressed by NAMES. Keystone addresses all three
     by server ids, so the RestDefinition's dependentLookups resolve them from the names in the
     custom resource (domains first, then the project and group inside their domains, then the role).
-    get = Keystone's check endpoint (204 granted / 404 not); PUT grants, DELETE revokes (both 204).
+    PUT grants, DELETE revokes (both 204); the list of assignments, filtered by the three ids, tells
+    whether the role is granted. A field can't be changed: another value is another assignment.
     Neither PUT nor DELETE takes a body: the request body below is the custom resource's shape
     (it is what oasgen builds the spec from), and the RestDefinition's requestTransform reduces it
     to {}, which the controller does not send. The CRD Kind is `IdentityGroupRoleAssignment`.
@@ -34,18 +35,56 @@ components:
         project:
           type: string
           description: Project name.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: a role assignment can't be changed; delete this object and create another
         projectDomain:
           type: string
           description: Name of the project's domain.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: a role assignment can't be changed; delete this object and create another
         group:
           type: string
           description: Group name.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: a role assignment can't be changed; delete this object and create another
         groupDomain:
           type: string
           description: Name of the group's domain.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: a role assignment can't be changed; delete this object and create another
         role:
           type: string
           description: Role name, e.g. reader, member, admin.
+          x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: a role assignment can't be changed; delete this object and create another
+    Assignment:
+      type: object
+      description: >-
+        One assignment as the RestDefinition's responseTransform hands it on. Keystone itself nests the values
+        in `scope.project`, `group` and `role`. oasgen types the status from this schema, so with Keystone's own
+        shape `status.group` and `status.role` became objects and the cluster refused the names in them.
+      properties:
+        project_id:
+          type: string
+        group_id:
+          type: string
+        role_id:
+          type: string
+        project:
+          type: string
+        projectDomain:
+          type: string
+        group:
+          type: string
+        groupDomain:
+          type: string
+        role:
+          type: string
     Named:
       type: object
       properties:
@@ -73,13 +112,6 @@ paths:
         required: true
         schema:
           type: string
-    get:
-      summary: Check whether the group holds the role on the project
-      responses:
-        "204":
-          description: Granted.
-        "404":
-          description: Not granted.
     put:
       summary: Grant the role to the group on the project
       requestBody:
@@ -102,6 +134,37 @@ paths:
       responses:
         "204":
           description: Revoked.
+  /role_assignments:
+    get:
+      summary: List the assignments of this role to this group on this project (none or one)
+      parameters:
+        - name: scope.project.id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: group.id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: role.id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Assignments (each one after responseTransform).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role_assignments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Assignment"
   /domains:
     get:
       summary: List domains (lookup only)

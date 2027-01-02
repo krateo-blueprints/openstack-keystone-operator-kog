@@ -167,7 +167,7 @@
             "enabled": {
               "type": "boolean",
               "title": "Enabled",
-              "description": "Emit the IdentityApplicationCredential RestDefinition (off by default due to a create body-leak).",
+              "description": "Emit the IdentityApplicationCredential RestDefinition (off by default: only the user itself can create its application credentials).",
               "default": false
             },
             "resourceGroup": {
@@ -321,6 +321,32 @@
           "description": "Seconds before the proxy retries credentials Keystone rejected. Until the Secret changes or this passes, requests get 503 without reaching Keystone, so a stale password cannot lock the account.",
           "minimum": 1,
           "default": 300
+        },
+        "callerToken": {
+          "type": "object",
+          "title": "Caller token",
+          "description": "The bridge can require the caller's token: every request except the readiness probe must carry an accepted token as Authorization: Bearer, anything else gets 401 and does not reach OpenStack. Point the tokenRef of every Configuration at the Secret, key token.",
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "title": "Required",
+              "description": "Ask callers for the token. Only an explicit false switches it off.",
+              "default": true
+            },
+            "secretName": {
+              "type": "string",
+              "title": "Secret name",
+              "description": "Secret in the release namespace; each key is one accepted token of at least 32 characters, re-read while running. Empty: <name of the credentials Secret>-caller-token. Providers in one namespace can share one Secret.",
+              "maxLength": 253,
+              "default": ""
+            },
+            "create": {
+              "type": "boolean",
+              "title": "Create the Secret",
+              "description": "Make the Secret with a random value under the key token when it isn't there. An existing Secret is never read or changed. false: make it yourself.",
+              "default": true
+            }
+          }
         },
         "osCloud": {
           "type": "string",

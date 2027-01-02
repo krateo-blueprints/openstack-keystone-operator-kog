@@ -53,6 +53,10 @@ spec:
               value: {{ .Values.authBridge.upstreamEndpoint | quote }}
             - name: CREDENTIAL_RETRY_SECONDS
               value: {{ .Values.authBridge.credentialRetrySeconds | default 300 | quote }}
+            - name: CALLER_TOKEN_REQUIRED
+              value: {{ if include "openstack-keystone-operator-kog.callerTokenRequired" . }}"true"{{ else }}"false"{{ end }}
+            - name: CALLER_TOKEN_DIR
+              value: /etc/caller-token
             - name: LISTEN_PORT
               value: "8080"
           ports:
@@ -80,6 +84,11 @@ spec:
               mountPath: /etc/openstack
               readOnly: true
             {{- end }}
+            {{- if include "openstack-keystone-operator-kog.callerTokenRequired" . }}
+            - name: caller-token
+              mountPath: /etc/caller-token
+              readOnly: true
+            {{- end }}
       volumes:
         - name: script
           configMap:
@@ -94,6 +103,13 @@ spec:
         - name: clouds
           secret:
             secretName: {{ .Values.authBridge.cloudsSecret }}
+        {{- end }}
+        {{- if include "openstack-keystone-operator-kog.callerTokenRequired" . }}
+        # optional: without the Secret the bridge starts and refuses every caller
+        - name: caller-token
+          secret:
+            secretName: {{ include "openstack-keystone-operator-kog.callerTokenSecret" . }}
+            optional: true
         {{- end }}
       {{- with .Values.authBridge.nodeSelector }}
       nodeSelector:

@@ -51,6 +51,19 @@ The top-level README holds exactly one declaration:
 
 - `check-schema-required.py`: no `required` key in values.schema.json that values.yaml defaults.
 - `check-schema-declares-values.py`: every key of values.yaml is declared in values.schema.json.
+- `check-restdefinition-fields.py`: no RestDefinition has a field the CRD of the minimum oasgen-provider does not
+  declare; the API server would drop it without an error. Raising the minimum needs a new
+  `restdefinition-fields-<version>.json` (see the script). `--files` checks another repository's files.
+- `check-resolver-shape.py`: resolvers that lose their value silently.
+- `test-user-owner-lookup.py`: `IdentityUser` finds again only the user it created.
+- `validate-identity-provider-update.py`: the update of an `IdentityFederationProvider` never names a domain, which Keystone refuses,
+  and the cluster refuses a changed `domain_id`. Plants its own faults.
+- `validate-example-versions.py`: run by `release-preflight`: the example Composition names the version being released.
+  `test-validate-example-versions.py` tests it.
+- `validate-user-password-ref.py`: `IdentityUser` reads its password from the Secret on create and update, beside the object's
+  mark and the user's id. Plants its own faults.
+- `validate-caller-token.py`: the caller's token is required unless an explicit `false` switches it off, its Secret is made without a value
+  in the render, by a Job that may only create. Plants its own faults.
 - `test-auth-bridge.py`: the auth-bridge against a fake Keystone.
 - `validate-docs-no-published-credentials.py`: no OpenStack-Helm published password in the docs.
 

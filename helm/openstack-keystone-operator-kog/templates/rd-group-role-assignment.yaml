@@ -3,11 +3,6 @@ apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
   name: {{ .Release.Name }}-group-role-assignment
-  annotations:
-    # The get must be able to answer "absent", or the create never runs (hack/validate-findby-identifiers.py).
-    # A 404 declared in the OAS is documentation only; this is the vendor evidence that the get 404s.
-    kog.openstack.krateo.io/get-absent-evidence: >-
-      keystone stable/2026.1 keystone/api/projects.py ProjectGroupGrantResource.get L501-522 calls assignment_api.get_grant; keystone/assignment/backends/sql.py check_grant_role_id raises RoleAssignmentNotFound (L140), a NotFound (exception.py L491), so 404 when not granted.
   labels:
     {{- include "openstack-keystone-operator-kog.labels" . | nindent 4 }}
 spec:
@@ -17,11 +12,14 @@ spec:
     # One role granted to one GROUP on one project, all addressed by NAME. Keystone uses server ids,
     # so dependentLookups resolve them: each domain by name, the project and group by name inside
     # their domain, the role by name.
-    #   get    = Keystone's check endpoint: 204 granted (no body: up to date), 404 not granted.
+    #   findby = Keystone's list of assignments, filtered by the three ids and returned with names.
     #   create = PUT (grant), delete = DELETE (revoke). Neither takes a body: requestTransform
     #            reduces the CR-shaped body to {}, which the controller does not send.
-    # REQUIRES oasgen-provider with #555: the three path ids are supplied by lookups, and before
-    # #555 the generator still makes them required spec fields.
+    #
+    # NO `get`, on purpose. The controller decides whether a get can be addressed WITHOUT running lookups (up to
+    # oasgen-provider 1.26.2 at least), so Keystone's check endpoint, whose ids all come from lookups, was never
+    # called: the grant was made, the object never became Ready, and it said that no identifier was recorded.
+    # A findby on the check endpoint doesn't work either: its 204 has no body, which counts as "nothing found".
     kind: {{ .Values.restdefinitions.group_role_assignment.resourceKind }}
     identifiers:
     - project
@@ -29,6 +27,19 @@ spec:
     - group
     - groupDomain
     - role
+    # The ids of the grant that was found. The delete uses them, so it revokes this grant even if the project or
+    # the group has been renamed since, or the lookups fail. They follow the names: if a NEW project or group takes
+    # over the name, the next search finds or makes the grant there (needed when a group is deleted and made again).
+    additionalStatusFields:
+    - project_id
+    - group_id
+    - role_id
+    # After an interrupted create (500, broken connection) "no such assignment" lets the controller grant again.
+    # Both statements hold: Keystone returns all assignments that fit the filter in one answer, and a project or
+    # group that was renamed fails in its lookup, so it is an error and not an absence.
+    absenceIsAuthoritative:
+      matchFieldsAreImmutable: true
+      lookupIsComplete: true
     dependentLookups:
     - name: projectDomainId
       method: GET
@@ -90,21 +101,56 @@ spec:
         equalsFromCustomResource: spec.role
         selectField: id
     verbsDescription:
-    # ---- THIS get CANNOT RESOLVE BEFORE oasgen-provider #1296 -------------------------------
-    # All three path ids come from lookups, with no spec field to fall back on. rdc does not run
-    # the resolve pass on a READ path (resolveRequestFields is called only from CreateWithResult,
-    # Update, Delete and createDispatch), so all three are dropped, the path keeps three unresolved
-    # placeholders, and the request is refused before it is dialled. The create and delete below DO
-    # resolve -- so the grant is really made at Keystone and this CR never goes Ready.
-    # No collision and no timing window needed: every instance, from its first reconcile.
-    # The values.yaml note citing #555 ("lookup-supplied path ids are not spec fields") describes
-    # why the ids are declared this way; #1296 is why the read path cannot honour it.
-    # Do not paper over this by adding spec fields for the ids -- `identifiers` is immutable and the
-    # ids are server-assigned. Delete this note once #1296 is released.
-    # -----------------------------------------------------------------------------------------
-    - action: get
+    # Needs oasgen-provider >= 1.16.0 (issue 1296): before it, a read never ran its lookups, and this list would
+    # go out without its filters.
+    - action: findby
       method: GET
+      path: /role_assignments
+      itemsPath: role_assignments
+      identifiersMatchPolicy: AND
+      queries:
+      - name: include_names
+        value: "1"
+      # Anything but `projects` means: only the role on the project itself, not one inherited to its children.
+      - name: scope.OS-INHERIT:inherited_to
+        value: none
+      fieldMapping:
+      - inQuery: '["scope.project.id"]'
+        resolver:
+          type: dependentLookup
+          dependentLookup:
+            name: projectId
+      - inQuery: '["group.id"]'
+        resolver:
+          type: dependentLookup
+          dependentLookup:
+            name: groupId
+      - inQuery: '["role.id"]'
+        resolver:
+          type: dependentLookup
+          dependentLookup:
+            name: roleId
+      # Applied to each assignment before it is compared with the object. Not inResponse mappings: `group` and
+      # `role` are objects in Keystone's answer and names here, and oasgen would type the status as objects.
+      responseTransform:
+        inline: |
+          {
+            project_id: .scope.project.id,
+            project: .scope.project.name,
+            projectDomain: .scope.project.domain.name,
+            group_id: .group.id,
+            group: .group.name,
+            groupDomain: .group.domain.name,
+            role_id: .role.id,
+            role: .role.name
+          }
+    - action: create
+      method: PUT
       path: /projects/{project_id}/groups/{group_id}/roles/{role_id}
+      # '{}' is NOT interchangeable with '[]': the controller declines to send an empty MAP, but an
+      # empty ARRAY is sent (it is a valid no-op JSON Patch). Keep '{}' so PUT/DELETE carry no body.
+      requestTransform:
+        inline: '{}'
       fieldMapping:
       - inPath: project_id
         resolver:
@@ -121,11 +167,12 @@ spec:
           type: dependentLookup
           dependentLookup:
             name: roleId
-    - action: create
+    # The same grant again, never needed: the fields can't be changed. But a kind whose only write is its create
+    # counts as an "action" for the controller, and an object whose role was there before it (made by hand, or
+    # left from before a restore) would then never become Ready (create_unreachable.go, 1.18.0 and 1.24.0).
+    - action: update
       method: PUT
       path: /projects/{project_id}/groups/{group_id}/roles/{role_id}
-      # '{}' is NOT interchangeable with '[]': the controller declines to send an empty MAP, but an
-      # empty ARRAY is sent (it is a valid no-op JSON Patch). Keep '{}' so PUT/DELETE carry no body.
       requestTransform:
         inline: '{}'
       fieldMapping:
@@ -151,20 +198,33 @@ spec:
       # empty ARRAY is sent (it is a valid no-op JSON Patch). Keep '{}' so PUT/DELETE carry no body.
       requestTransform:
         inline: '{}'
+      # The recorded ids; the lookups only if the object is deleted before they were recorded.
       fieldMapping:
+      - inPath: project_id
+        inCustomResource: status.project_id
       - inPath: project_id
         resolver:
           type: dependentLookup
           dependentLookup:
             name: projectId
+            when:
+              customResourceFieldAbsent: status.project_id
+      - inPath: group_id
+        inCustomResource: status.group_id
       - inPath: group_id
         resolver:
           type: dependentLookup
           dependentLookup:
             name: groupId
+            when:
+              customResourceFieldAbsent: status.group_id
+      - inPath: role_id
+        inCustomResource: status.role_id
       - inPath: role_id
         resolver:
           type: dependentLookup
           dependentLookup:
             name: roleId
+            when:
+              customResourceFieldAbsent: status.role_id
 {{- end }}

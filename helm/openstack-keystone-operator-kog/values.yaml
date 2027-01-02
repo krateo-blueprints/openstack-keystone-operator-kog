@@ -20,7 +20,7 @@ restdefinitions:
   group:
     # A flat CR (name, domain by NAME, description). Keystone's `group` envelope is added and
     # removed by the RestDefinition's request/responseTransform, so it is never a schema property:
-    # modelling it as one made crdgen fail ("unknown type Group"). Requires oasgen-provider >= 0.58.0.
+    # modelling it as one made crdgen fail ("unknown type Group"). Requires oasgen-provider >= 1.18.0.
     enabled: true
     resourceGroup: identity.openstack.krateo.io
     resourceKind: IdentityGroup
@@ -35,11 +35,8 @@ restdefinitions:
     resourceGroup: identity.openstack.krateo.io
     resourceKind: IdentityRoleAssignment
   application_credential:
-    # Disabled by default: the create POST /users/{user_id}/application_credentials
-    # body must be only {application_credential:{...}}, but KOG sends the whole
-    # spec, so the path-only `user_id` leaks into the body and Keystone returns
-    # 400. The CRD generates fine and get/delete work; enabling create cleanly
-    # needs a KOG exclude-from-body mapping (same caveat as Nova's quota set).
+    # Disabled by default: Keystone lets only the user itself create its application credentials, so the
+    # account of the auth-bridge must be the user named in `spec.user_id`, with a token for the project.
     enabled: false
     resourceGroup: identity.openstack.krateo.io
     resourceKind: IdentityApplicationCredential
@@ -49,7 +46,7 @@ restdefinitions:
   # IdentityProvider, mapping -> Mapping, protocol -> Protocol).
   group_role_assignment:
     # One role granted to one GROUP on one project, addressed by names (lookups resolve the ids).
-    # Requires oasgen-provider >= 0.58.0 (#555: lookup-supplied path ids are not spec fields).
+    # Requires oasgen-provider >= 1.18.0 (#555: lookup-supplied path ids are not spec fields).
     enabled: true
     resourceGroup: identity.openstack.krateo.io
     resourceKind: IdentityGroupRoleAssignment
@@ -89,6 +86,16 @@ authBridge:
   # Seconds before the proxy retries credentials Keystone rejected. Until the Secret changes or this
   # passes, requests get 503 without reaching Keystone, so a stale password cannot lock the account.
   credentialRetrySeconds: 300
+  # The caller's token: every request to the bridge except the readiness probe must carry it, anything else gets 401. Point the
+  # tokenRef of every Configuration at this Secret, key `token`.
+  callerToken:
+    # Only an explicit `false` switches it off.
+    required: true
+    # A Secret in this release's namespace; each key is one accepted token of at least 32 characters. Re-read while running.
+    # Empty: <name of the credentials Secret>-caller-token.
+    secretName: ""
+    # Make the Secret with a random value when it isn't there. An existing one is never read or changed.
+    create: true
   # Cloud name inside clouds.yaml.
   osCloud: openstack
   # Catalog service type to proxy.

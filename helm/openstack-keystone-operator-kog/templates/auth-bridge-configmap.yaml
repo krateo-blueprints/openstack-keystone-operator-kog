@@ -8,4 +8,6 @@ metadata:
 data:
   openstack-auth-proxy.py: |
 {{ .Files.Get "scripts/openstack-auth-proxy.py" | indent 4 }}
+  make-caller-token.py: |
+{{ .Files.Get "scripts/make-caller-token.py" | indent 4 }}
 {{- end }}
